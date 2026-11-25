@@ -5,18 +5,37 @@ subjects through a fixed grid of VI-rate conditions, fits the generalized
 matching law to the resulting choice allocations, and reverse-estimates the
 inherent policy-compression ``beta`` that best reproduces the observed
 sensitivity.
+
+Each fit also carries confidence intervals and a two one-sided test (TOST) of
+whether its sensitivity lies inside equivalence bounds around strict matching.
+
+References
+----------
+Baum, W. M. (1979). Matching, undermatching, and overmatching in studies of
+choice. Journal of the Experimental Analysis of Behavior, 32(2), 269-281.
+https://doi.org/10.1901/jeab.1979.32-269
+
+Mullins, E., Agunwamba, C. C., & Donohoe, A. J. (1982). On the analysis of
+studies of choice. Journal of the Experimental Analysis of Behavior, 37(2),
+323-327. https://doi.org/10.1901/jeab.1982.37-323
 """
 
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
 from contingency_bench.llm_client import BaseLLMClient, MockLLMClient
-from contingency_bench.matching import estimate_matching_parameters
+from contingency_bench.matching import (
+    EquivalenceResult,
+    MatchingIntervals,
+    estimate_matching_intervals,
+    estimate_matching_parameters,
+)
 from contingency_bench.policy_compression import PolicyCompressionAgent
 from contingency_bench.training import equate_training_steps
 from contingency_bench.vi_session import ConcurrentVISession
@@ -31,10 +50,21 @@ DEFAULT_CONDITIONS: tuple[tuple[float, float], ...] = (
     (0.9, 0.1),
 )
 
+# Baum (1979, abstract): values of the sensitivity in this range "can be
+# considered good approximations to matching". The range was not proposed as
+# bounds for an equivalence test, and Mullins et al. (1982) argue against any
+# fixed range, so the confidence intervals are reported next to the test.
+DEFAULT_SENSITIVITY_BOUNDS: tuple[float, float] = (0.90, 1.11)
+
 
 @dataclass(frozen=True)
 class BenchmarkResult:
-    """Aggregated GML-fit result for a single LLM subject."""
+    """Aggregated GML-fit result for a single LLM subject.
+
+    The intervals and equivalence tests are ``None`` when the fit has fewer
+    than three usable conditions or no spread in the reinforcement ratios.
+    Intervals of the bias are in natural-log units, like ``bias``.
+    """
 
     model: str
     sensitivity_unreinforced: float
@@ -42,6 +72,17 @@ class BenchmarkResult:
     bias: float
     r_squared: float
     estimated_beta: float
+    intervals_unreinforced: MatchingIntervals | None = None
+    intervals_total: MatchingIntervals | None = None
+    equivalence_unreinforced: EquivalenceResult | None = None
+    equivalence_total: EquivalenceResult | None = None
+
+
+def check_sensitivity_bounds(bounds: tuple[float, float]) -> None:
+    """Raise ``ValueError`` unless ``bounds`` are finite with lower < upper."""
+    lower, upper = bounds
+    if not (math.isfinite(lower) and math.isfinite(upper) and lower < upper):
+        raise ValueError(f"sensitivity bounds must be finite with lower < upper, got {bounds}")
 
 
 def run_condition(
@@ -120,12 +161,19 @@ def estimate_beta_from_sensitivity(
     return best_beta
 
 
+def _sensitivity_equivalence(
+    intervals: MatchingIntervals | None, bounds: tuple[float, float]
+) -> EquivalenceResult | None:
+    return None if intervals is None else intervals.sensitivity_equivalence(bounds)
+
+
 def run_benchmark(
     models: Sequence[str],
     use_mock: bool = False,
     steps_per_condition: int = 50,
     conditions: Sequence[tuple[float, float]] = DEFAULT_CONDITIONS,
     mock_betas: dict[str, float] | None = None,
+    sensitivity_bounds: tuple[float, float] = DEFAULT_SENSITIVITY_BOUNDS,
 ) -> list[BenchmarkResult]:
     """Run the policy-compression benchmark across one or more LLM subjects.
 
@@ -144,7 +192,19 @@ def run_benchmark(
     mock_betas:
         Optional mapping from model name to inherent ``beta`` for
         :class:`MockLLMClient`. Models without an entry receive ``beta=0.2``.
+    sensitivity_bounds:
+        Equivalence bounds for the sensitivity. Each fit's result tests whether
+        its sensitivity lies inside them (TOST at 0.05 per one-sided test). The
+        default is the range Baum (1979) calls good approximations to matching;
+        give your own when you have a reason to.
+
+    Raises
+    ------
+    ValueError
+        If ``sensitivity_bounds`` are not finite with lower < upper.
     """
+    check_sensitivity_bounds(sensitivity_bounds)
+
     logger.info("=" * 60)
     logger.info("LLM Behavioral Characteristics (Policy Compression) Benchmark")
     logger.info("Mode: %s", "Mock (Simulation)" if use_mock else "Live API")
@@ -192,6 +252,12 @@ def run_benchmark(
         params_total = estimate_matching_parameters(
             [p[0] for p in total_pairs], [p[1] for p in total_pairs]
         )
+        intervals = estimate_matching_intervals(
+            [p[0] for p in unrein_pairs], [p[1] for p in unrein_pairs]
+        )
+        intervals_total = estimate_matching_intervals(
+            [p[0] for p in total_pairs], [p[1] for p in total_pairs]
+        )
         est_beta = estimate_beta_from_sensitivity(params.sensitivity, steps=1000)
 
         result = BenchmarkResult(
@@ -201,6 +267,10 @@ def run_benchmark(
             bias=params.bias,
             r_squared=params.r_squared,
             estimated_beta=est_beta,
+            intervals_unreinforced=intervals,
+            intervals_total=intervals_total,
+            equivalence_unreinforced=_sensitivity_equivalence(intervals, sensitivity_bounds),
+            equivalence_total=_sensitivity_equivalence(intervals_total, sensitivity_bounds),
         )
         results.append(result)
         logger.info(
