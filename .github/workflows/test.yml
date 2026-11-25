@@ -107,3 +107,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
+
+  # The firmware's Rust crate, on the host and built for the board.
+  bench-decide:
+    name: bench-decide (cargo test, device build, short fuzz)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: firmware/teensy41/rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: thumbv7em-none-eabihf
+
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          workspaces: firmware/teensy41/rust
+
+      # There is no Cargo.lock: contingency-rs is taken from its main branch.
+      - name: cargo test
+        run: cargo test
+
+      - name: cargo build for the device
+        run: cargo build --release --target thumbv7em-none-eabihf
+
+      # The seed is fixed, so a push runs the same inputs as the one before.
+      # Fails on a finding that src/fuzz/known.rs does not explain.
+      - name: short fuzz campaign
+        env:
+          BD_FUZZ_SECS: "30"
+        run: cargo test fuzz_campaign -- --ignored --nocapture

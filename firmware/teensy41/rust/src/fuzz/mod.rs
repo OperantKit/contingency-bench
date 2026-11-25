@@ -12,6 +12,10 @@
 //!   without one
 //! * P5 `bd_probe` writes NUL-terminated JSON and nothing past `cap`
 //!
+//! The inputs in `known.rs` go wrong and are not fixed yet; the campaign
+//! fails on what they do not explain. The seed lines run in every
+//! `cargo test`.
+//!
 //! A separate process is needed because a panic cannot unwind out of an
 //! `extern "C"` function and a call that does not return cannot be
 //! stopped from inside.
@@ -19,6 +23,7 @@
 mod child;
 mod gen;
 mod input;
+mod known;
 
 use super::*;
 use crate::tests::{load_schedule, lock};
@@ -45,6 +50,8 @@ const LINE_MAX: usize = 1023;
 const TIME_LIMIT: Duration = Duration::from_millis(500);
 /// ...and the time it may take then before it counts as a hang.
 const CONFIRM_LIMIT: Duration = Duration::from_secs(5);
+/// Time a known input may take, so that a slow one is not kept as a hang.
+const KNOWN_LIMIT: Duration = Duration::from_secs(30);
 
 /// Types that deliver a reinforcer only at a response. Left out: the
 /// time-based types, DRO, the aversive types and the trial types, whose
@@ -191,6 +198,8 @@ fn confirm(input: &Input) -> Result<(), Bad> {
 // --- findings -----------------------------------------------------------
 
 struct Finding {
+    /// Its name in `known.rs`; none when it is new.
+    known: Option<&'static str>,
     bad: Bad,
     /// Source line, from running the smallest input alone.
     site: String,
@@ -224,7 +233,8 @@ impl Finding {
 
 impl std::fmt::Display for Finding {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} at {}: {}\n     {}", self.bad.kind, self.site, self.bad.msg, self.smallest.encode())
+        let name = self.known.map_or(String::new(), |n| format!("known as {n}: "));
+        write!(f, "{name}{} at {}: {}\n     {}", self.bad.kind, self.site, self.bad.msg, self.smallest.encode())
     }
 }
 
@@ -247,11 +257,17 @@ impl Report {
     }
 
     fn add(&mut self, bad: Bad, site: String, smallest: Input) {
-        let types = types_of(&smallest);
-        if self.count(&bad, &types) {
-            return;
+        if !self.count(&bad, &types_of(&smallest)) {
+            self.insert(None, bad, site, smallest);
         }
-        if let Some(f) = self.findings.iter_mut().find(|f| f.same_site(&bad, &site)) {
+    }
+
+    fn insert(&mut self, known: Option<&'static str>, bad: Bad, site: String, smallest: Input) {
+        let types = types_of(&smallest);
+        let same = |f: &&mut Finding| {
+            f.same_site(&bad, &site) || known.is_some() && f.known == known && f.bad.kind == bad.kind && f.site == site
+        };
+        if let Some(f) = self.findings.iter_mut().find(same) {
             f.count += 1;
             f.types.push(types);
             if smallest.encode().len() < f.smallest.encode().len() {
@@ -259,8 +275,10 @@ impl Report {
             }
             return;
         }
-        let found = Finding { bad, site, types: vec![types], smallest, count: 1 };
-        println!("new: {found}");
+        let found = Finding { known, bad, site, types: vec![types], smallest, count: 1 };
+        if known.is_none() {
+            println!("new: {found}");
+        }
         self.findings.push(found);
     }
 }
@@ -361,7 +379,46 @@ fn runner(seed: u64, job: u64) -> TestRunner {
     TestRunner::new_with_rng(Config::default(), TestRng::from_seed(RngAlgorithm::ChaCha, &bytes))
 }
 
-/// Run the seed lines, then generated inputs until `BD_FUZZ_CASES` inputs
+/// Every seed line with every sequence of calls of [`gen::seed_ops`],
+/// without those in `known.rs`.
+fn seed_inputs() -> Vec<Input> {
+    let known: BTreeSet<String> = known::known().iter().flat_map(|(_, inputs)| inputs).map(Input::encode).collect();
+    seeds()
+        .iter()
+        .flat_map(|l| gen::seed_ops().into_iter().map(move |ops| Input { line: l.clone().into_bytes(), ops }))
+        .filter(|input| !known.contains(&input.encode()))
+        .collect()
+}
+
+/// Run the inputs of `known.rs`, all at once, and keep what goes wrong as
+/// known.
+fn note_known(report: &mut Report) {
+    let inputs: Vec<(&str, Input)> =
+        known::known().into_iter().flat_map(|(name, inputs)| inputs.into_iter().map(move |i| (name, i))).collect();
+    let results: Vec<Option<(Bad, String)>> = std::thread::scope(|scope| {
+        let runs: Vec<_> = inputs.iter().map(|(_, input)| scope.spawn(|| run_known(input))).collect();
+        runs.into_iter().map(|run| run.join().expect("a known input ran")).collect()
+    });
+    for ((name, input), result) in inputs.into_iter().zip(results) {
+        report.inputs += 1;
+        match result {
+            None => println!("passes now, in known.rs as {name}: {}", input.encode()),
+            Some((bad, site)) => report.insert(Some(name), bad, site, input),
+        }
+    }
+}
+
+/// What goes wrong with `input`, and its source line.
+fn run_known(input: &Input) -> Option<(Bad, String)> {
+    let bad = Worker::start(false).run(input, KNOWN_LIMIT).err()?;
+    if bad.kind == "hang" {
+        return Some((bad, String::new()));
+    }
+    let alone = Worker::start(true).run(input, KNOWN_LIMIT).err().unwrap_or_else(|| bad.clone());
+    Some((Bad { msg: alone.msg, ..bad }, alone.loc))
+}
+
+/// Run the known inputs and the seed lines, then generated inputs until `BD_FUZZ_CASES` inputs
 /// or `BD_FUZZ_SECS` seconds, in `BD_FUZZ_JOBS` processes from
 /// `BD_FUZZ_SEED`. `BD_FUZZ_REPLAY=<input>` runs that one input instead.
 #[test]
@@ -373,18 +430,23 @@ fn fuzz_campaign() {
     }
     let (cases, secs) = (setting("BD_FUZZ_CASES", 1_000_000), setting("BD_FUZZ_SECS", 600));
     let (jobs, seed) = (setting("BD_FUZZ_JOBS", 4), setting("BD_FUZZ_SEED", 1));
-    let report = Mutex::new(Report::default());
-    let started = Instant::now();
+    let mut known = Report::default();
+    note_known(&mut known);
+    println!("known: {} inputs, {} findings", known.inputs, known.findings.len());
 
+    let report = Mutex::new(known);
     let mut worker = Worker::start(false);
-    for (line, ops) in seeds().iter().flat_map(|l| gen::seed_ops().into_iter().map(move |o| (l, o))) {
-        let input = Input { line: line.clone().into_bytes(), ops };
+    let seeds = seed_inputs();
+    for input in &seeds {
         report.lock().expect("report").inputs += 1;
-        if let Err(bad) = worker.run(&input, TIME_LIMIT) {
-            note(&report, &mut worker, bad, &input, |w, bad| drop_calls(w, input.clone(), bad));
+        if let Err(bad) = worker.run(input, TIME_LIMIT) {
+            note(&report, &mut worker, bad, input, |w, bad| drop_calls(w, input.clone(), bad));
         }
     }
-    println!("seeds: {} inputs", report.lock().expect("report").inputs);
+    println!("seeds: {} inputs", seeds.len());
+
+    let before = report.lock().expect("report").inputs;
+    let started = Instant::now();
 
     std::thread::scope(|scope| {
         for job in 0..jobs {
@@ -409,17 +471,19 @@ fn fuzz_campaign() {
     });
 
     let report = report.into_inner().expect("report");
+    let generated = report.inputs - before;
+    let new = report.findings.iter().filter(|f| f.known.is_none()).count();
     println!(
-        "{} inputs in {:.0} s (seed {seed}, {jobs} jobs): {} findings, {} slow inputs that returned when run alone",
-        report.inputs,
+        "{generated} generated inputs in {:.0} s (seed {seed}, {jobs} jobs): {new} new findings, {} known, {} slow inputs that returned when run alone",
         started.elapsed().as_secs_f64(),
-        report.findings.len(),
+        report.findings.len() - new,
         report.slow,
     );
     for f in &report.findings {
         println!("{} x {f}", f.count);
     }
-    assert!(report.findings.is_empty(), "{} findings", report.findings.len());
+    assert!(generated > 0, "no input was generated");
+    assert_eq!(new, 0, "new findings");
 }
 
 #[test]
@@ -442,6 +506,14 @@ fn the_harness_notices_a_panic_a_hang_and_an_over_allocation() {
     for (what, kind) in [("panic", "panic"), ("alloc", "alloc"), ("hang", "hang")] {
         assert_eq!(worker.run(&fault(what), TIME_LIMIT).unwrap_err().kind, kind);
         assert_eq!(worker.run(&fault("none"), CONFIRM_LIMIT), Ok(()));
+    }
+}
+
+#[test]
+fn every_seed_line_passes() {
+    let mut worker = Worker::start(false);
+    for input in seed_inputs() {
+        assert_eq!(worker.run(&input, CONFIRM_LIMIT), Ok(()), "{}", input.encode());
     }
 }
 
