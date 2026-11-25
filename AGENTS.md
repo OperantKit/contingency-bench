@@ -31,8 +31,6 @@ Use behavior-analytic terms: *reinforcer* (not "reward"), *discriminative stimul
 
 ## Why not a 50-line hand-written LLM benchmark?
 
-(Moved from README.md unchanged.)
-
 - **Matching-law fit with the less biased response measure.** Sensitivity is estimated from unreinforced responses as well as from total responses (total responses bias the estimate upward at high reinforcer rates; Davison, 2021), across five reinforcement-ratio conditions.
 - **Equated exposure.** `equate_training_steps` gives every condition the same number of trials (Johnson et al., 2022), so differences in sensitivity are not differences in training.
 - **A reference model to interpret the result.** `estimate_beta_from_sensitivity` maps a fitted sensitivity onto the `beta` of a policy-compression agent (Lai & Gershman, 2021), so a model's matching can be stated as one parameter.
