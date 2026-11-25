@@ -278,7 +278,7 @@ fn probe_reply(cmd: &Value) -> Result<String, (c_int, String)> {
         }),
     };
     let outcome = step_loaded(now, event)?;
-    let reply = match outcome.reinforcer {
+    let mut reply = match outcome.reinforcer {
         Some(r) => json!({
             "kind": "outcome",
             "reinforced": true,
@@ -286,6 +286,14 @@ fn probe_reply(cmd: &Value) -> Result<String, (c_int, String)> {
         }),
         None => json!({"kind": "outcome", "reinforced": false}),
     };
+    // The fixtures keep booleans, numbers and strings only.
+    let mut meta = json!(outcome.meta);
+    if let Some(entries) = meta.as_object_mut() {
+        entries.retain(|_, value| !value.is_array());
+    }
+    if meta.as_object().is_some_and(|entries| !entries.is_empty()) {
+        reply["meta"] = meta;
+    }
     Ok(reply.to_string())
 }
 

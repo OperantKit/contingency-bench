@@ -222,3 +222,91 @@ fn null_out_is_a_bad_request() {
     let code = unsafe { bd_step(1.0, true, core::ptr::null_mut()) };
     assert_eq!(code, BD_BAD_REQUEST);
 }
+
+/// Send one `probe` line and read the `outcome` line back, into a buffer
+/// of the size `main.cpp` passes.
+fn probe(line: &str) -> Value {
+    let mut buf = [0 as c_char; 512];
+    // SAFETY: `line` is a live buffer of `line.len()` bytes and `buf` is
+    // writable for its whole length.
+    let code = unsafe { bd_probe(line.as_ptr().cast::<c_char>(), line.len(), buf.as_mut_ptr(), buf.len()) };
+    assert_eq!(code, BD_OK, "probe {line}: {:?}", error_text());
+    serde_json::from_str(&read(buf.as_ptr()).unwrap()).unwrap()
+}
+
+fn probe_response(t: f64) -> Value {
+    probe(&format!(r#"{{"cmd":"probe","now":{t},"event":{{"operandum":"main","time":{t}}}}}"#))
+}
+
+#[test]
+fn probe_outcome_carries_the_meta_of_the_step() {
+    let _g = lock();
+    assert_eq!(
+        load_schedule(
+            r#"{"type":"Timeout","params":{"inner":{"type":"FR","params":{"n":2}},"duration":3.0,"reset_on_response":false}}"#
+        ),
+        BD_OK
+    );
+    // A step with no meta has no "meta" key.
+    assert_eq!(probe_response(1.0), json!({"kind": "outcome", "reinforced": false}));
+    assert_eq!(
+        probe_response(2.0),
+        json!({
+            "kind": "outcome",
+            "reinforced": true,
+            "reinforcer": {"time": 2.0, "magnitude": 1.0, "label": "SR+"},
+            "meta": {"timeout_started": true},
+        })
+    );
+    // Inside the timeout: not reinforced, with meta, for a response and for a tick.
+    let suppressed = json!({"kind": "outcome", "reinforced": false, "meta": {"timeout_active": true}});
+    assert_eq!(probe_response(3.0), suppressed);
+    assert_eq!(probe(r#"{"cmd":"probe","now":4.0,"event":null}"#), suppressed);
+}
+
+#[test]
+fn probe_meta_keeps_strings_and_numbers_as_json_values() {
+    let _g = lock();
+    assert_eq!(
+        load_schedule(
+            r#"{"type":"Percentile","params":{"target":"irt","rank":75,"window":3,"direction":"above"}}"#
+        ),
+        BD_OK
+    );
+    for t in [0.0, 1.0, 3.0, 6.0, 7.0] {
+        assert_eq!(probe_response(t), json!({"kind": "outcome", "reinforced": false}));
+    }
+    assert_eq!(
+        probe_response(10.0),
+        json!({
+            "kind": "outcome",
+            "reinforced": true,
+            "reinforcer": {"time": 10.0, "magnitude": 1.0, "label": "SR+"},
+            "meta": {
+                "percentile_direction": "above",
+                "percentile_irt": 3.0,
+                "percentile_rank": 75,
+                "percentile_threshold": 2.5,
+            },
+        })
+    );
+}
+
+#[test]
+fn probe_meta_leaves_out_lists_as_the_fixtures_do() {
+    let _g = lock();
+    // Trial types put the comparison positions, a list, in the step's meta.
+    assert_eq!(
+        load_schedule(
+            r#"{"type":"MatchingToSample","params":{"n_comparisons":2,"seed":3,"consequence":{"type":"CRF","params":{}},"incorrect":{"type":"EXT","params":{}},"iti":1.0,"trial_types":[{"sample":"A1","comparisons":["B1","B2"],"correct":"B1"}]}}"#
+        ),
+        BD_OK,
+        "{:?}",
+        error_text()
+    );
+    let reply = probe(r#"{"cmd":"probe","now":0.0,"event":null}"#);
+    let meta = reply.get("meta").and_then(Value::as_object).expect("meta");
+    assert_eq!(meta.get("sample"), Some(&json!("A1")));
+    assert_eq!(meta.get("trial_index"), Some(&json!(0)));
+    assert!(meta.values().all(|v| !v.is_array()), "{reply}");
+}
