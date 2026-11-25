@@ -10,7 +10,7 @@ use std::sync::{Mutex, MutexGuard};
 
 static LOCK: Mutex<()> = Mutex::new(());
 
-fn lock() -> MutexGuard<'static, ()> {
+pub(crate) fn lock() -> MutexGuard<'static, ()> {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     bd_unload();
     guard
@@ -21,7 +21,7 @@ fn load(line: &str) -> c_int {
     unsafe { bd_load(line.as_ptr().cast::<c_char>(), line.len()) }
 }
 
-fn load_schedule(schedule: &str) -> c_int {
+pub(crate) fn load_schedule(schedule: &str) -> c_int {
     load(&format!(r#"{{"cmd":"load","schedule":{schedule}}}"#))
 }
 
@@ -51,7 +51,7 @@ fn reinforced_responses(times: &[f64]) -> Vec<usize> {
         .collect()
 }
 
-fn read(ptr: *const c_char) -> Option<String> {
+pub(crate) fn read(ptr: *const c_char) -> Option<String> {
     if ptr.is_null() {
         return None;
     }
@@ -59,7 +59,7 @@ fn read(ptr: *const c_char) -> Option<String> {
     Some(unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_string())
 }
 
-fn error_text() -> Option<String> {
+pub(crate) fn error_text() -> Option<String> {
     read(bd_error())
 }
 

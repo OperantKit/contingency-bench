@@ -17,7 +17,7 @@
 //!
 //! `cargo test` builds this crate for the host with std (see
 //! `Cargo.toml`); the tests in `tests.rs` call the C API as the firmware
-//! does, one at a time.
+//! does, one at a time, and `fuzz/` runs generated inputs on it.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -327,5 +327,7 @@ pub unsafe extern "C" fn bd_probe(line: *const c_char, len: usize, buf: *mut c_c
     BD_OK
 }
 
+#[cfg(test)]
+mod fuzz;
 #[cfg(test)]
 mod tests;

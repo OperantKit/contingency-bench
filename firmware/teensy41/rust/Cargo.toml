@@ -27,6 +27,9 @@ contingency = { git = "https://github.com/OperantKit/contingency-rs", default-fe
 [target.'cfg(not(target_os = "none"))'.dependencies]
 contingency = { git = "https://github.com/OperantKit/contingency-rs", default-features = false, features = ["std"] }
 
+[dev-dependencies]
+proptest = "1"
+
 [profile.release]
 opt-level = "s"
 lto = true

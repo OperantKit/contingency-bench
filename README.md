@@ -105,6 +105,15 @@ cargo build --release --target thumbv7em-none-eabihf      # the library pio link
 
 On the computer, `cargo test` builds contingency-rs with `std` instead of the device's `c-runtime` (allocator and panic handler from the C library). The two builds differ in the float functions, the hash and the random source of unseeded schedules, so the tests give every random schedule they load a seed. The device build needs the target in the toolchain cargo runs (`rustup target add thumbv7em-none-eabihf`).
 
+A fuzz campaign runs generated inputs on the same C API: a `load` line (valid schedules with ordinary and edge parameters, damaged lines, other JSON, any bytes, deep nesting) and the `bd_step`, `bd_probe`, `bd_reset` and `bd_unload` calls after it. Each input runs in a separate process, which is stopped when a call does not return in time or asks for more than 1 MiB of heap (the board has 0.5 MB).
+
+```bash
+cd firmware/teensy41/rust
+cargo test fuzz_campaign -- --ignored --nocapture         # 10 minutes or 1,000,000 inputs
+```
+
+It prints every distinct finding with the source line and the smallest input found, and fails when there is one. `BD_FUZZ_SECS`, `BD_FUZZ_CASES`, `BD_FUZZ_JOBS` and `BD_FUZZ_SEED` change the length, the number of processes and the random seed; `BD_FUZZ_REPLAY='<input>'` runs one printed input again. With `--release`, integer overflow wraps as it does on the board instead of panicking (set `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only` to keep the source lines). A campaign without findings says nothing about inputs it did not generate, the host stack differs from the board's, and the 1 MiB limit is not the board's allocator.
+
 ### Host build (without the board)
 
 `firmware/teensy41/host/` builds the same `src/main.cpp`, with bench-decide, into an executable for the computer. It needs cargo and a C++17 compiler (`CXX`, default `c++`). `build.sh` prints the path of the executable; standard input takes the lines the board receives, and standard output gives the lines it sends:

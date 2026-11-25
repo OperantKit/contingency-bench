@@ -105,6 +105,15 @@ cargo build --release --target thumbv7em-none-eabihf      # pio がリンクす�
 
 パソコンの上の `cargo test` は、contingency-rs を機器用の `c-runtime`（C ライブラリのメモリ確保と panic の処理）でなく `std` で組みます。2 つのビルドは浮動小数の関数・ハッシュ・seed の無い乱数スケジュールの乱数源が違うので、試験で読み込む乱数のスケジュールには必ず seed を付けます。機器用のビルドには、cargo が使う toolchain にこの target が入っている必要があります（`rustup target add thumbv7em-none-eabihf`）。
 
+同じ C API に、生成した入力を流す fuzz の試験もあります。入力は `load` 行（普通の値と端の値を持つ妥当なスケジュール・壊した行・それ以外の JSON・任意のバイト列・深い入れ子）と、その後の `bd_step`・`bd_probe`・`bd_reset`・`bd_unload` の呼び出しです。入力は 1 つずつ別のプロセスで走り、呼び出しが決めた時間の中で戻らないときと、ヒープを 1 MiB より多く求めたとき（ボードは 0.5 MB）は、そのプロセスを止めます。
+
+```bash
+cd firmware/teensy41/rust
+cargo test fuzz_campaign -- --ignored --nocapture         # 10 分、または 1,000,000 入力
+```
+
+見つかった物を 1 種類ずつ、ソースの行と、見つかった中で最も小さい入力を付けて表示し、1 つでもあれば試験は失敗します。`BD_FUZZ_SECS`・`BD_FUZZ_CASES`・`BD_FUZZ_JOBS`・`BD_FUZZ_SEED` で、長さ・プロセスの数・乱数の seed を変えます。`BD_FUZZ_REPLAY='<入力>'` は、表示された入力 1 つをもう一度走らせます。`--release` を付けると、整数のあふれは panic でなく、ボードと同じように回り込みます（ソースの行を出すには `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only` を付けます）。何も見つからなくても、生成しなかった入力については何も言えません。パソコンのスタックの大きさはボードと違い、1 MiB の上限はボードのメモリ確保そのものではありません。
+
 ### パソコン向けのビルド（ボード無し）
 
 `firmware/teensy41/host/` は、同じ `src/main.cpp` を bench-decide と一緒に、パソコンで動く実行ファイルに組みます。cargo と C++17 のコンパイラ（`CXX`、既定は `c++`）が要ります。`build.sh` は実行ファイルのパスを出力します。標準入力がボードの受け取る行、標準出力がボードの送る行です。
