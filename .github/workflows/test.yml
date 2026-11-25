@@ -1,4 +1,5 @@
-# Clean-clone CI: install this package with its test extras and run pytest.
+# Clean-clone CI: install the OperantKit packages of the hil extra from GitHub,
+# install this package with its test and hil extras, and run pytest.
 name: test
 
 on:
@@ -10,15 +11,21 @@ permissions:
   contents: read
 
 env:
-  # OperantKit packages this repo depends on, in dependency order (leaves
-  # first), installed from GitHub until they are published on PyPI.
-  # Empty: this repo has no OperantKit dependencies.
-  OPERANTKIT_SIBLINGS: ""
+  # OperantKit packages the hil extra depends on, in dependency order (leaves
+  # first), installed from GitHub because they are not on PyPI. The package
+  # named experiment-core on PyPI is an unrelated project.
+  OPERANTKIT_SIBLINGS: >-
+    contingency-dsl-py
+    contingency-py
+    session-recorder
+    experiment-core
+    experiment-io
+    session-runner
   # Branch, tag or SHA to take the siblings from.
   OPERANTKIT_SIBLING_REF: main
-  # hatch-vcs derives 0.1.1.devN from the v0.1.0 tag, which does not satisfy
-  # ">=0.1.1,<0.2"; siblings are built under this version instead.
-  OPERANTKIT_SIBLING_VERSION: "0.1.1"
+  # Test files that may be skipped as a whole: test_respondent_laws.py needs
+  # the respondent extra, which this workflow does not install.
+  ALLOWED_SKIPS: "tests/test_respondent_laws.py"
   # Repos the tests read from the parent directory (cloned, not installed).
   OPERANTKIT_NEIGHBORS: ""
 
@@ -55,19 +62,44 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           for dep in $OPERANTKIT_SIBLINGS; do
-            SETUPTOOLS_SCM_PRETEND_VERSION="$OPERANTKIT_SIBLING_VERSION" \
-              python -m pip install --no-cache-dir \
-                "$dep @ git+https://github.com/OperantKit/$dep@$OPERANTKIT_SIBLING_REF"
+            python -m pip install --no-cache-dir \
+              "$dep @ git+https://github.com/OperantKit/$dep@$OPERANTKIT_SIBLING_REF"
           done
 
-      - name: Install this package with test extras
+      # The schedule classes of contingency-py need the contingency_core
+      # extension module, which maturin builds from the core/ directory of
+      # contingency-py. The Rust toolchain comes with the runner image.
+      - name: Build and install the contingency_core extension module
+        run: |
+          python -m pip install --no-cache-dir \
+            "contingency-core @ git+https://github.com/OperantKit/contingency-py@$OPERANTKIT_SIBLING_REF#subdirectory=core"
+          python -c "import contingency_core; print(len(contingency_core.SPEC_TYPES), 'spec types')"
+
+      - name: Install this package with test and hil extras
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[test]"
+          python -m pip install -e ".[test,hil]"
           python -m pip check
 
-      - name: pytest
-        run: python -m pytest -q
+      # A missing optional module makes a whole test file skip without failing
+      # the run, so a skip outside ALLOWED_SKIPS fails the job.
+      - name: pytest (no skips outside ALLOWED_SKIPS)
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs | tee pytest.log
+          status=0
+          while IFS= read -r line; do
+            file="${line#SKIPPED * }"
+            file="${file%%:*}"
+            case " $ALLOWED_SKIPS " in
+              *" $file "*) ;;
+              *)
+                echo "::error::unexpected skip: $line"
+                status=1
+                ;;
+            esac
+          done < <(grep '^SKIPPED' pytest.log || true)
+          exit "$status"
 
   actionlint:
     name: actionlint
