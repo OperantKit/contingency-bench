@@ -24,9 +24,15 @@ both ratios greater than 0 enter the log-log fit. With fewer than three
 usable pairs, or with all log(R1/R2) equal, the fit cannot be made and every
 law that needs it fails ("cannot be evaluated" is never a pass). alpha = 0.05.
 
+The suite runs two kinds of subject: ``true`` subjects, whose choices depend on
+the reinforcement they receive, and ``control`` subjects, whose choices do not.
+A law *discriminates* if every true subject passes it and every control fails
+it. A law has *zero discrimination* if its verdict is the same for all subjects.
+
 Run from the command line::
 
     python -m contingency_bench.laws --subject random --out result.json
+    python -m contingency_bench.laws --table
 """
 
 from __future__ import annotations
@@ -45,7 +51,7 @@ from scipy import stats
 
 from contingency_bench.benchmark import DEFAULT_CONDITIONS, run_condition
 from contingency_bench.controls import ConstantSubject, RandomSubject
-from contingency_bench.llm_client import BaseLLMClient
+from contingency_bench.llm_client import BaseLLMClient, MockLLMClient
 
 LAW_IDS: tuple[str, ...] = ("I1", "L1", "L2", "L3", "L4")
 LAW_NAMES: dict[str, str] = {
@@ -60,10 +66,19 @@ MIN_PAIRS = 3
 DEFAULT_SEEDS = 10
 DEFAULT_STEPS = 1000
 
+MODEL_BETAS: tuple[float, ...] = (0.45, 0.25, 0.15)
+
 SubjectFactory = Callable[[int], BaseLLMClient]
+
+
+def _model_factory(beta: float) -> SubjectFactory:
+    # The learner draws from numpy's global generator, which the suite seeds.
+    return lambda _seed: MockLLMClient(f"model{beta}", inherent_beta=beta)
+
 
 # Subjects that the command line can run: name -> (kind, factory).
 SUBJECTS: dict[str, tuple[str, SubjectFactory]] = {
+    **{f"model{beta}": ("true", _model_factory(beta)) for beta in MODEL_BETAS},
     "random": ("control", lambda seed: RandomSubject(seed=seed)),
     "fixed": ("control", lambda seed: ConstantSubject(p_first=1.0, seed=seed)),
     "rate0.8": ("control", lambda seed: ConstantSubject(p_first=0.8, seed=seed)),
@@ -237,24 +252,151 @@ def summarize(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _verdict(result: dict[str, Any], law_id: str) -> str:
+    return str(result["laws"][law_id]["verdict"])
+
+
+def _discriminating(
+    true: Sequence[dict[str, Any]], controls: Sequence[dict[str, Any]], laws: Sequence[str]
+) -> list[str]:
+    return [
+        law
+        for law in laws
+        if all(_verdict(r, law) == "pass" for r in true)
+        and all(_verdict(r, law) == "fail" for r in controls)
+    ]
+
+
+def _same_verdict(results: Sequence[dict[str, Any]], laws: Sequence[str]) -> list[str]:
+    return [law for law in laws if len({_verdict(r, law) for r in results}) == 1]
+
+
+def discrimination(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Which laws tell the true subjects from the controls (``I1`` not counted).
+
+    ``results`` are suite results from :func:`run_law_suite`. ``discriminating``
+    lists the laws that every true subject passes and every control fails;
+    ``zero`` the laws with the same verdict for all subjects. ``by_control``
+    gives both against each control alone (``same`` is the counterpart of
+    ``zero``).
+    """
+    true = [r for r in results if r["kind"] == "true"]
+    controls = [r for r in results if r["kind"] == "control"]
+    if not true or not controls:
+        raise ValueError("at least one true subject and at least one control are required")
+    laws = [law for law in LAW_IDS if law != "I1"]
+    return {
+        "n_laws": len(laws),
+        "discriminating": _discriminating(true, controls, laws),
+        "zero": _same_verdict([*true, *controls], laws),
+        "by_control": {
+            c["subject"]: {
+                "discriminating": _discriminating(true, [c], laws),
+                "same": _same_verdict([*true, c], laws),
+            }
+            for c in controls
+        },
+    }
+
+
+def _cell(result: dict[str, Any], law_id: str) -> str:
+    law = result["laws"][law_id]
+    cell = f"{law['verdict']} {law['k']}/{len(result['seeds'])}"
+    fits = [value["fitted"] for value in law["values"] if "fitted" in value]
+    if fits and not any(fits):
+        cell += " (not evaluable)"
+    return cell
+
+
+def format_table(results: Sequence[dict[str, Any]]) -> str:
+    """Markdown table of law by subject, followed by the discrimination summary.
+
+    A cell shows the verdict and the number of seeds passed. ``(not
+    evaluable)`` marks a fail because the line could not be fitted on any seed.
+    """
+    summary = discrimination(results)
+    subjects = [r["subject"] for r in results]
+    marks = {
+        law: "yes" if law in summary["discriminating"] else "no" for law in LAW_IDS if law != "I1"
+    }
+    lines = [
+        "| Law | " + " | ".join(subjects) + " | Discriminates |",
+        "|" + "---|" * (len(subjects) + 2),
+    ]
+    for law_id in [*marks, "I1"]:
+        mark = marks.get(law_id, "—")
+        cells = [f"{law_id} {LAW_NAMES[law_id]}", *(_cell(r, law_id) for r in results), mark]
+        lines.append("| " + " | ".join(cells) + " |")
+
+    n_laws = summary["n_laws"]
+    by_control = summary["by_control"]
+    against = "; ".join(
+        f"against {name} only: {len(d['discriminating'])}/{n_laws}"
+        for name, d in by_control.items()
+    )
+    zero = ", ".join(f"{law} {LAW_NAMES[law]}" for law in summary["zero"]) or "none"
+    same = "; ".join(
+        f"in {name}: {', '.join(d['same']) or 'none'}" for name, d in by_control.items()
+    )
+    lines += [
+        "",
+        f"- Discrimination D = {len(summary['discriminating'])}/{n_laws} ({against})",
+        f"- Laws with zero discrimination: {zero}",
+        f"- Same verdict in every true subject and {same}",
+    ]
+    return "\n".join(lines)
+
+
+def run_table(
+    seeds: Iterable[int] = range(DEFAULT_SEEDS), steps: int = DEFAULT_STEPS
+) -> list[dict[str, Any]]:
+    """Run the suite on every subject in :data:`SUBJECTS`."""
+    seed_list = list(seeds)
+    return [
+        run_law_suite(name, factory, seeds=seed_list, steps=steps, kind=kind)
+        for name, (kind, factory) in SUBJECTS.items()
+    ]
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    stamped = {**payload, "created_utc": datetime.now(UTC).isoformat(timespec="seconds")}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(stamped, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m contingency_bench.laws",
-        description="Run the pass/fail law suite on one subject and write the result as JSON.",
+        description="Run the pass/fail law suite on one subject, or on all of them as a table.",
     )
-    parser.add_argument("--subject", choices=sorted(SUBJECTS), required=True)
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--subject", choices=sorted(SUBJECTS), help="run one subject")
+    which.add_argument(
+        "--table",
+        action="store_true",
+        help="run every subject and print the law-by-subject table in Markdown",
+    )
     parser.add_argument("--seeds", type=int, default=DEFAULT_SEEDS, help="seeds 0..N-1")
     parser.add_argument("--steps", type=int, default=DEFAULT_STEPS, help="trials per condition")
-    parser.add_argument("--out", type=Path, required=True, help="path of the JSON result")
+    parser.add_argument(
+        "--out", type=Path, help="path of the JSON result (required with --subject)"
+    )
     args = parser.parse_args(argv)
+    if args.subject and args.out is None:
+        parser.error("--out is required with --subject")
+
+    if args.table:
+        results = run_table(range(args.seeds), args.steps)
+        print(format_table(results))
+        if args.out is not None:
+            _write_json(args.out, {"results": results, "discrimination": discrimination(results)})
+        return 0
 
     kind, factory = SUBJECTS[args.subject]
     result = run_law_suite(
         args.subject, factory, seeds=range(args.seeds), steps=args.steps, kind=kind
     )
-    result["created_utc"] = datetime.now(UTC).isoformat(timespec="seconds")
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    _write_json(args.out, result)
     print(summarize(result))
     print(f"wrote {args.out}")
     return 0
