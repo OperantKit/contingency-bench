@@ -10,7 +10,7 @@ from contingency_bench.benchmark import (
     run_benchmark,
     run_condition,
 )
-from contingency_bench.controls import RandomSubject
+from contingency_bench.controls import ConstantSubject, RandomSubject
 from contingency_bench.llm_client import (
     APILLMClient,
     BaseLLMClient,
@@ -30,6 +30,7 @@ __all__ = [
     "BaseLLMClient",
     "BenchmarkResult",
     "ConcurrentVISession",
+    "ConstantSubject",
     "MatchingParameters",
     "MockLLMClient",
     "PolicyCompressionAgent",

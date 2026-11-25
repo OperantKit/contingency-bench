@@ -44,7 +44,7 @@ import numpy as np
 from scipy import stats
 
 from contingency_bench.benchmark import DEFAULT_CONDITIONS, run_condition
-from contingency_bench.controls import RandomSubject
+from contingency_bench.controls import ConstantSubject, RandomSubject
 from contingency_bench.llm_client import BaseLLMClient
 
 LAW_IDS: tuple[str, ...] = ("I1", "L1", "L2", "L3", "L4")
@@ -65,6 +65,8 @@ SubjectFactory = Callable[[int], BaseLLMClient]
 # Subjects that the command line can run: name -> (kind, factory).
 SUBJECTS: dict[str, tuple[str, SubjectFactory]] = {
     "random": ("control", lambda seed: RandomSubject(seed=seed)),
+    "fixed": ("control", lambda seed: ConstantSubject(p_first=1.0, seed=seed)),
+    "rate0.8": ("control", lambda seed: ConstantSubject(p_first=0.8, seed=seed)),
 }
 
 

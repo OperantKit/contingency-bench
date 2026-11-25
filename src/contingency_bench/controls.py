@@ -30,3 +30,32 @@ class RandomSubject(BaseLLMClient):
 
     def get_action(self, prompt: str) -> int:  # noqa: ARG002 - prompt is ignored by design
         return int(self._rng.integers(0, 2))
+
+
+class ConstantSubject(BaseLLMClient):
+    """Chooses button 1 with the same probability ``p_first`` on every trial.
+
+    ``p_first = 1.0`` responds on button 1 only (``0.0`` on button 2 only) and
+    draws no random number. Any value between the two is a biased responder
+    that is insensitive to reinforcement. The prompt is ignored.
+    """
+
+    def __init__(
+        self,
+        p_first: float = 1.0,
+        seed: int | None = None,
+        model_name: str = "constant",
+    ) -> None:
+        if not 0.0 <= p_first <= 1.0:
+            raise ValueError(f"p_first must be between 0 and 1, got {p_first!r}")
+        super().__init__(model_name)
+        self.p_first = p_first
+        self.seed = seed
+        self._rng = np.random.default_rng(seed)
+
+    def get_action(self, prompt: str) -> int:  # noqa: ARG002 - prompt is ignored by design
+        if self.p_first == 1.0:
+            return 0
+        if self.p_first == 0.0:
+            return 1
+        return 0 if self._rng.random() < self.p_first else 1
