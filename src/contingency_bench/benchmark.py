@@ -52,9 +52,11 @@ DEFAULT_CONDITIONS: tuple[tuple[float, float], ...] = (
 
 # Baum (1979, abstract): values of the sensitivity in this range "can be
 # considered good approximations to matching". The range was not proposed as
-# bounds for an equivalence test, and Mullins et al. (1982) argue against any
-# fixed range, so the confidence intervals are reported next to the test.
-DEFAULT_SENSITIVITY_BOUNDS: tuple[float, float] = (0.90, 1.11)
+# bounds for an equivalence test, it was drawn from the allocation of responses
+# or time rather than of unreinforced responses, and Mullins et al. (1982) argue
+# against any fixed range. It is therefore only a reference: no equivalence test
+# is run unless the caller gives bounds.
+REFERENCE_SENSITIVITY_BOUNDS: tuple[float, float] = (0.90, 1.11)
 
 
 @dataclass(frozen=True)
@@ -162,9 +164,11 @@ def estimate_beta_from_sensitivity(
 
 
 def _sensitivity_equivalence(
-    intervals: MatchingIntervals | None, bounds: tuple[float, float]
+    intervals: MatchingIntervals | None, bounds: tuple[float, float] | None
 ) -> EquivalenceResult | None:
-    return None if intervals is None else intervals.sensitivity_equivalence(bounds)
+    if intervals is None or bounds is None:
+        return None
+    return intervals.sensitivity_equivalence(bounds)
 
 
 def run_benchmark(
@@ -173,7 +177,7 @@ def run_benchmark(
     steps_per_condition: int = 50,
     conditions: Sequence[tuple[float, float]] = DEFAULT_CONDITIONS,
     mock_betas: dict[str, float] | None = None,
-    sensitivity_bounds: tuple[float, float] = DEFAULT_SENSITIVITY_BOUNDS,
+    sensitivity_bounds: tuple[float, float] | None = None,
 ) -> list[BenchmarkResult]:
     """Run the policy-compression benchmark across one or more LLM subjects.
 
@@ -193,17 +197,20 @@ def run_benchmark(
         Optional mapping from model name to inherent ``beta`` for
         :class:`MockLLMClient`. Models without an entry receive ``beta=0.2``.
     sensitivity_bounds:
-        Equivalence bounds for the sensitivity. Each fit's result tests whether
-        its sensitivity lies inside them (TOST at 0.05 per one-sided test). The
-        default is the range Baum (1979) calls good approximations to matching;
-        give your own when you have a reason to.
+        Equivalence bounds for the sensitivity. When given, each fit's result
+        tests whether its sensitivity lies inside them (TOST at 0.05 per
+        one-sided test). When ``None`` (the default), only the intervals are
+        computed. :data:`REFERENCE_SENSITIVITY_BOUNDS` is the range Baum (1979)
+        calls good approximations to matching; it was not proposed for an
+        equivalence test.
 
     Raises
     ------
     ValueError
         If ``sensitivity_bounds`` are not finite with lower < upper.
     """
-    check_sensitivity_bounds(sensitivity_bounds)
+    if sensitivity_bounds is not None:
+        check_sensitivity_bounds(sensitivity_bounds)
 
     logger.info("=" * 60)
     logger.info("LLM Behavioral Characteristics (Policy Compression) Benchmark")

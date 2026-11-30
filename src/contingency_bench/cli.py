@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 
 from contingency_bench.benchmark import (
-    DEFAULT_SENSITIVITY_BOUNDS,
+    REFERENCE_SENSITIVITY_BOUNDS,
     BenchmarkResult,
     check_sensitivity_bounds,
     run_benchmark,
@@ -33,57 +33,86 @@ def _format_interval(interval: tuple[float, float]) -> str:
     return f"[{interval[0]:.4f}, {interval[1]:.4f}]"
 
 
+# Below this many usable conditions (three residual degrees of freedom) the
+# intervals are too wide and unstable to read much into.
+_FEW_CONDITIONS = 5
+
+
 def _print_interval_row(
     model: str,
     responses: str,
     intervals: MatchingIntervals | None,
     equivalence: EquivalenceResult | None,
 ) -> None:
-    if intervals is None or equivalence is None:
-        cells = ["n/a"] * 5
+    if intervals is None:
+        cells = ["n/a"] * 6
     else:
         cells = [
+            str(intervals.df + 2),
             _format_interval(intervals.sensitivity_ci),
             _format_interval(intervals.bias_ci),
-            _format_interval(equivalence.ci),
-            f"{equivalence.p_value:.4f}",
-            "equivalent" if equivalence.equivalent else "not shown",
         ]
+        if equivalence is None:
+            cells += ["-"] * 3
+        else:
+            cells += [
+                _format_interval(equivalence.ci),
+                f"{equivalence.p_value:.4f}",
+                "equivalent" if equivalence.equivalent else "not shown",
+            ]
     print(
-        f"{model:<25} | {responses:<6} | {cells[0]:<20} | {cells[1]:<20} | "
-        f"{cells[2]:<20} | {cells[3]:<7} | {cells[4]}"
+        f"{model:<25} | {responses:<6} | {cells[0]:<3} | {cells[1]:<20} | {cells[2]:<20} | "
+        f"{cells[3]:<20} | {cells[4]:<7} | {cells[5]}"
     )
 
 
-def _print_intervals(results: Sequence[BenchmarkResult], bounds: tuple[float, float]) -> None:
+def _print_intervals(
+    results: Sequence[BenchmarkResult], bounds: tuple[float, float] | None
+) -> None:
     print()
-    print("=" * 130)
+    print("=" * 136)
     print("INTERVALS AND EQUIVALENCE")
     print(
-        f"{'Model':<25} | {'Resp.':<6} | {'a 95% CI':<20} | {'log b 95% CI':<20} | "
+        f"{'Model':<25} | {'Resp.':<6} | {'n':<3} | {'a 95% CI':<20} | {'log b 95% CI':<20} | "
         f"{'a 90% CI':<20} | {'TOST p':<7} | a in bounds"
     )
-    print("-" * 130)
+    print("-" * 136)
     for res in results:
         _print_interval_row(
             res.model, "unrein", res.intervals_unreinforced, res.equivalence_unreinforced
         )
         _print_interval_row(res.model, "total", res.intervals_total, res.equivalence_total)
-    print("=" * 130)
-    print(
-        f"Equivalence bounds of a: [{bounds[0]:g}, {bounds[1]:g}]. "
-        "Two one-sided tests at 0.05 each; the 90% CI lies inside the bounds iff equivalent."
-    )
-    if bounds == DEFAULT_SENSITIVITY_BOUNDS:
-        print("The default bounds are the range Baum (1979) calls good approximations to matching;")
-        print("it was not proposed for an equivalence test. Set others with --equivalence-margin.")
-    print('"not shown" means equivalence was not shown; it does not show that a differs from 1.')
+    print("=" * 136)
+    print("n: usable conditions (the intervals have n - 2 degrees of freedom).")
+    print("The intervals come from the scatter of the condition points around the line; they")
+    print("do not include the variation between repeated runs.")
+    fits = [
+        fit
+        for res in results
+        for fit in (res.intervals_unreinforced, res.intervals_total)
+        if fit is not None
+    ]
+    if any(fit.df + 2 < _FEW_CONDITIONS for fit in fits):
+        print(
+            f"Warning: some fits have fewer than {_FEW_CONDITIONS} usable conditions; "
+            "their intervals are wide and unstable."
+        )
+    if bounds is None:
+        print("No equivalence test: give bounds of a with --equivalence-margin LOW HIGH.")
+    else:
+        print(
+            f"Equivalence bounds of a: [{bounds[0]:g}, {bounds[1]:g}]. "
+            "Two one-sided tests at 0.05 each; the 90% CI lies inside the bounds iff equivalent."
+        )
+        print(
+            '"not shown" means equivalence was not shown; it does not show that a differs from 1.'
+        )
     print("n/a: fewer than three usable conditions, or no spread in the reinforcement ratios.")
 
 
 def _print_summary(
     results: Sequence[BenchmarkResult],
-    bounds: tuple[float, float] = DEFAULT_SENSITIVITY_BOUNDS,
+    bounds: tuple[float, float] | None = None,
 ) -> None:
     print()
     print("=" * 80)
@@ -134,11 +163,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         nargs=2,
         type=float,
         metavar=("LOW", "HIGH"),
-        default=DEFAULT_SENSITIVITY_BOUNDS,
+        default=None,
         help=(
-            "Equivalence bounds of the sensitivity a. "
-            f"Default: {DEFAULT_SENSITIVITY_BOUNDS[0]:g} {DEFAULT_SENSITIVITY_BOUNDS[1]:g} "
-            "(Baum, 1979)."
+            "Equivalence bounds of the sensitivity a; when given, each fit is tested "
+            "with two one-sided tests. Default: no test, intervals only. For reference, "
+            f"Baum (1979) calls a in {REFERENCE_SENSITIVITY_BOUNDS[0]:g} to "
+            f"{REFERENCE_SENSITIVITY_BOUNDS[1]:g} good approximations to matching, "
+            "but that range was not proposed for an equivalence test."
         ),
     )
     parser.add_argument(
@@ -148,11 +179,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Emit benchmark progress logs.",
     )
     args = parser.parse_args(argv)
-    bounds: tuple[float, float] = (args.equivalence_margin[0], args.equivalence_margin[1])
-    try:
-        check_sensitivity_bounds(bounds)
-    except ValueError as error:
-        parser.error(str(error))
+    bounds: tuple[float, float] | None = None
+    if args.equivalence_margin is not None:
+        bounds = (args.equivalence_margin[0], args.equivalence_margin[1])
+        try:
+            check_sensitivity_bounds(bounds)
+        except ValueError as error:
+            parser.error(str(error))
 
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,

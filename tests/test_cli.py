@@ -87,11 +87,31 @@ def _result(a: float, **changes: object) -> benchmark.BenchmarkResult:
 def _interval_rows(out: str) -> list[list[str]]:
     table = out.split("INTERVALS AND EQUIVALENCE")[1]
     rows = [[cell.strip() for cell in line.split("|")] for line in table.splitlines()]
-    return [row for row in rows if len(row) == 7 and row[0] != "Model"]
+    return [row for row in rows if len(row) == 8 and row[0] != "Model"]
 
 
-def test_default_bounds_are_the_published_range() -> None:
-    assert benchmark.DEFAULT_SENSITIVITY_BOUNDS == (0.90, 1.11)
+def test_the_published_range_is_a_reference_not_a_default() -> None:
+    assert benchmark.REFERENCE_SENSITIVITY_BOUNDS == (0.90, 1.11)
+    assert not hasattr(benchmark, "DEFAULT_SENSITIVITY_BOUNDS")
+
+
+def test_run_benchmark_tests_nothing_without_bounds() -> None:
+    np.random.seed(0)
+    (result,) = benchmark.run_benchmark(["m"], use_mock=True, steps_per_condition=500)
+    assert result.intervals_unreinforced is not None
+    assert result.intervals_total is not None
+    assert result.equivalence_unreinforced is None
+    assert result.equivalence_total is None
+
+
+def test_help_cites_the_published_range_only_as_a_reference(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "Baum" in help_text
+    assert "no test" in help_text
 
 
 def test_result_without_intervals_keeps_its_old_constructor() -> None:
@@ -152,11 +172,11 @@ def test_bad_bounds_are_rejected_before_any_trial(
 
 @pytest.mark.parametrize(
     ("argv", "expected"),
-    [([], (0.90, 1.11)), (["--equivalence-margin", "0.8", "1.25"], (0.8, 1.25))],
+    [([], None), (["--equivalence-margin", "0.8", "1.25"], (0.8, 1.25))],
 )
 def test_cli_passes_the_bounds_on(
     argv: list[str],
-    expected: tuple[float, float],
+    expected: tuple[float, float] | None,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -169,23 +189,55 @@ def test_cli_passes_the_bounds_on(
     monkeypatch.setattr(cli, "run_benchmark", fake_run)
     assert cli.main(["--mock", *argv]) == 0
     assert seen == [expected]
-    assert f"[{expected[0]:g}, {expected[1]:g}]" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    if expected is None:
+        assert "No equivalence test" in out
+    else:
+        assert f"[{expected[0]:g}, {expected[1]:g}]" in out
 
 
 def test_summary_prints_intervals_and_the_decision(capsys: pytest.CaptureFixture[str]) -> None:
     cli._print_summary([_result(1.0), _result(0.8)], (0.90, 1.11))
     rows = _interval_rows(capsys.readouterr().out)
     assert [row[1] for row in rows] == ["unrein", "total"] * 2
-    assert [row[6] for row in rows] == ["equivalent"] * 2 + ["not shown"] * 2
+    assert [row[2] for row in rows] == ["5"] * 4
+    assert [row[7] for row in rows] == ["equivalent"] * 2 + ["not shown"] * 2
 
     intervals = _result(1.0).intervals_total
     equivalence = _result(1.0).equivalence_total
     assert intervals is not None
     assert equivalence is not None
-    assert rows[0][2] == "[{:.4f}, {:.4f}]".format(*intervals.sensitivity_ci)
-    assert rows[0][3] == "[{:.4f}, {:.4f}]".format(*intervals.bias_ci)
-    assert rows[0][4] == "[{:.4f}, {:.4f}]".format(*equivalence.ci)
-    assert rows[0][5] == f"{equivalence.p_value:.4f}"
+    assert rows[0][3] == "[{:.4f}, {:.4f}]".format(*intervals.sensitivity_ci)
+    assert rows[0][4] == "[{:.4f}, {:.4f}]".format(*intervals.bias_ci)
+    assert rows[0][5] == "[{:.4f}, {:.4f}]".format(*equivalence.ci)
+    assert rows[0][6] == f"{equivalence.p_value:.4f}"
+
+
+def test_summary_without_bounds_prints_only_the_intervals(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = _result(1.0, equivalence_unreinforced=None, equivalence_total=None)
+    cli._print_summary([result], None)
+    out = capsys.readouterr().out
+    rows = _interval_rows(out)
+    intervals = result.intervals_total
+    assert intervals is not None
+    for row in rows:
+        assert row[3] == "[{:.4f}, {:.4f}]".format(*intervals.sensitivity_ci)
+        assert row[5:] == ["-"] * 3
+    assert "No equivalence test" in out
+    assert "Baum" not in out
+
+
+def test_summary_warns_about_few_conditions(capsys: pytest.CaptureFixture[str]) -> None:
+    four = estimate_matching_intervals([1 / 8, 1 / 2, 2.0, 8.0], [1 / 9, 3 / 7, 7 / 3, 9.0])
+    assert four is not None
+    cli._print_summary([_result(1.0, intervals_unreinforced=four)], None)
+    out = capsys.readouterr().out
+    assert [row[2] for row in _interval_rows(out)] == ["4", "5"]
+    assert "fewer than 5 usable conditions" in out
+    cli._print_summary([_result(1.0)], None)
+    assert "fewer than 5 usable conditions" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("a", [0.85, 1.2])  # the lower / the upper test decides
@@ -195,31 +247,25 @@ def test_summary_prints_the_larger_p_value(a: float, capsys: pytest.CaptureFixtu
     cli._print_summary([_result(a)], (0.90, 1.11))
     expected = max(equivalence.p_lower, equivalence.p_upper)
     assert expected > 0.5
-    assert [row[5] for row in _interval_rows(capsys.readouterr().out)] == [f"{expected:.4f}"] * 2
+    assert [row[6] for row in _interval_rows(capsys.readouterr().out)] == [f"{expected:.4f}"] * 2
 
 
 def test_summary_says_when_there_is_no_interval(capsys: pytest.CaptureFixture[str]) -> None:
     result = _result(1.0, intervals_total=None, equivalence_total=None)
     cli._print_summary([result], (0.90, 1.11))
     unrein, total = _interval_rows(capsys.readouterr().out)
-    assert unrein[6] == "equivalent"
-    assert total[2:] == ["n/a"] * 5
-
-
-def test_summary_cites_the_default_bounds_only(capsys: pytest.CaptureFixture[str]) -> None:
-    cli._print_summary([_result(1.0)], benchmark.DEFAULT_SENSITIVITY_BOUNDS)
-    assert "Baum" in capsys.readouterr().out
-    cli._print_summary([_result(1.0)], (0.8, 1.25))
-    assert "Baum" not in capsys.readouterr().out
+    assert unrein[7] == "equivalent"
+    assert total[2:] == ["n/a"] * 6
 
 
 def test_cli_prints_the_table_of_a_mock_run(capsys: pytest.CaptureFixture[str]) -> None:
     np.random.seed(0)
-    assert cli.main(["--mock", "--steps", "200", "--model", "claude-opus-5-5"]) == 0
+    argv = ["--mock", "--steps", "200", "--model", "claude-opus-5-5"]
+    assert cli.main([*argv, "--equivalence-margin", "0.9", "1.11"]) == 0
     rows = _interval_rows(capsys.readouterr().out)
     assert [row[:2] for row in rows] == [
         ["claude-opus-5-5", "unrein"],
         ["claude-opus-5-5", "total"],
     ]
     for row in rows:
-        assert row[6] in {"equivalent", "not shown"}
+        assert row[7] in {"equivalent", "not shown"}
