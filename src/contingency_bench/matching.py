@@ -19,6 +19,14 @@ regression coefficient and its standard error, with ``n - 2`` degrees of
 freedom. Both assume independent, normally distributed residuals of constant
 variance on the log-log axes.
 
+The reinforcement ratios are treated as fixed values measured without error.
+When they are obtained ratios, they depend on the subject's own choices, which
+this fit does not account for. The standard errors come only from how far the
+condition points lie from the fitted line: they do not depend on the number of
+trials per condition and do not describe how much ``a`` varies between
+repeated runs. With few conditions (the degrees of freedom are ``n - 2``) the
+intervals are wide and unstable.
+
 This module is inlined here from the v0 ``session_analyzer.analytics.matching``
 module so that ``contingency-bench`` does not require ``session_analyzer`` as a
 runtime dependency. See README "Local dependency notes" for the swap-in path.
