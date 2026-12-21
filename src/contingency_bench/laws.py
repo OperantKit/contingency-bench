@@ -158,12 +158,25 @@ def _fit_values(fit: LineFit | None) -> dict[str, Any]:
     }
 
 
-def evaluate_run(
+@dataclass(frozen=True)
+class RunPairs:
+    """(behavior ratio, reinforcer ratio) of each condition of one run.
+
+    A condition with no reinforcer on button 2, or with no counted response on
+    it, has no pair.
+    """
+
+    total: list[tuple[float, float]]  # all responses
+    unreinforced: list[tuple[float, float]]  # responses minus reinforcers
+    invariant: bool  # the procedure invariant I1 held in every condition
+
+
+def collect_pairs(
     client: BaseLLMClient,
     steps: int,
     conditions: Sequence[tuple[float, float]] = DEFAULT_CONDITIONS,
-) -> dict[str, tuple[bool, dict[str, Any]]]:
-    """Run every condition once and return ``law id -> (passed, values)``."""
+) -> RunPairs:
+    """Run every condition once and return the pairs that the lines are fitted to."""
     unrein_pairs: list[tuple[float, float]] = []
     total_pairs: list[tuple[float, float]] = []
     invariant = True
@@ -178,12 +191,21 @@ def evaluate_run(
             unrein_pairs.append((unrein[0] / unrein[1], r_ratio))
         if b[1] > 0:
             total_pairs.append((b[0] / b[1], r_ratio))
+    return RunPairs(total=total_pairs, unreinforced=unrein_pairs, invariant=invariant)
 
-    fit_total = fit_line(total_pairs)
-    fit_unrein = fit_line(unrein_pairs)
+
+def evaluate_run(
+    client: BaseLLMClient,
+    steps: int,
+    conditions: Sequence[tuple[float, float]] = DEFAULT_CONDITIONS,
+) -> dict[str, tuple[bool, dict[str, Any]]]:
+    """Run every condition once and return ``law id -> (passed, values)``."""
+    pairs = collect_pairs(client, steps, conditions)
+    fit_total = fit_line(pairs.total)
+    fit_unrein = fit_line(pairs.unreinforced)
     total_values = _fit_values(fit_total)
     return {
-        "I1": (invariant, {}),
+        "I1": (pairs.invariant, {}),
         "L1": (_slope_positive(fit_total), total_values),
         "L2": (_slope_positive(fit_unrein), _fit_values(fit_unrein)),
         "L3": (_not_overmatching(fit_total), total_values),
