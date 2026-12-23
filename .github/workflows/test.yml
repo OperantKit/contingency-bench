@@ -12,8 +12,7 @@ permissions:
 
 env:
   # OperantKit packages the hil extra depends on, in dependency order (leaves
-  # first), installed from GitHub because they are not on PyPI. The package
-  # named experiment-core on PyPI is an unrelated project.
+  # first), installed from GitHub to test against their main branches.
   OPERANTKIT_SIBLINGS: >-
     contingency-dsl-py
     contingency-py
@@ -67,13 +66,9 @@ jobs:
           done
 
       # The schedule classes of contingency-py need the contingency_core
-      # extension module, which maturin builds from the core/ directory of
-      # contingency-py. The Rust toolchain comes with the runner image.
-      - name: Build and install the contingency_core extension module
-        run: |
-          python -m pip install --no-cache-dir \
-            "contingency-core @ git+https://github.com/OperantKit/contingency-py@$OPERANTKIT_SIBLING_REF#subdirectory=core"
-          python -c "import contingency_core; print(len(contingency_core.SPEC_TYPES), 'spec types')"
+      # extension module, which pip installs as a dependency of contingency-py.
+      - name: Check the contingency_core extension module
+        run: python -c "import contingency_core; print(len(contingency_core.SPEC_TYPES), 'spec types')"
 
       - name: Install this package with test and hil extras
         run: |
