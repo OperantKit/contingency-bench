@@ -10,7 +10,7 @@ contingency-bench measures how a large language model (LLM) chooses between two 
 
 ## Installation
 
-Python 3.11 or newer. contingency-bench is not on PyPI yet; install it from GitHub. Its dependencies, numpy and scipy, come from PyPI. The `hil` extra also needs six OperantKit packages that are not on PyPI; [Host-side run](#host-side-run) shows how to install them from GitHub.
+Python 3.11 or newer. contingency-bench is not on PyPI yet; install it from GitHub. Its dependencies, numpy and scipy, come from PyPI. The `hil` extra adds pyserial and six OperantKit packages, also from PyPI ([Host-side run](#host-side-run)).
 
 ```bash
 pip install git+https://github.com/OperantKit/contingency-bench
@@ -194,17 +194,10 @@ While a device session runs, the `reinforcer` command and `D` lines are refused 
 
 `contingency-bench-hil-crf` runs an OperantKit session against the board. By default the host decides which responses are reinforced: the DSL expression is bridged to a contingency-py schedule, a session-runner `SessionRunner` writes the OKL log, and experiment-io `drive` reads responses and sends reinforcer commands over the serial port with the host's monotonic clock. With `--decision device` the Teensy decides instead ([below](#decisions-on-the-device)). Both need the `hil` extra (pyserial and the OperantKit packages).
 
-The OperantKit packages are not on PyPI, so `pip install "contingency-bench[hil] @ git+…"` on its own fails with `No matching distribution found`. Give pip the GitHub address of all of them in one command. The package named `experiment-core` on PyPI is an unrelated project; the GitHub address is what keeps pip from looking there.
+Install contingency-bench from GitHub with the extra; pip takes pyserial and the OperantKit packages from PyPI:
 
 ```bash
-pip install \
-    "operantkit-session-recorder @ git+https://github.com/OperantKit/session-recorder" \
-    "operantkit-experiment-core @ git+https://github.com/OperantKit/experiment-core" \
-    "operantkit-contingency-dsl-py @ git+https://github.com/OperantKit/contingency-dsl-py" \
-    "operantkit-contingency-py @ git+https://github.com/OperantKit/contingency-py" \
-    "operantkit-experiment-io @ git+https://github.com/OperantKit/experiment-io" \
-    "operantkit-session-runner @ git+https://github.com/OperantKit/session-runner" \
-    "contingency-bench[hil] @ git+https://github.com/OperantKit/contingency-bench"
+pip install "contingency-bench[hil] @ git+https://github.com/OperantKit/contingency-bench"
 pip check
 ```
 
@@ -346,10 +339,10 @@ python -m contingency_bench.laws --table
 
 `tests/test_respondent_laws.py` checks which Pavlovian (respondent) phenomena the Rescorla–Wagner model (Rescorla & Wagner, 1972) predicts. It runs every Tier B conformance example of contingency-respondent-dsl (`expected_ast`) through the expander of contingency-respondent-py and the compound-CS Rescorla–Wagner model of session-analyzer (α = 0.3 for every stimulus, β = 1, λ = 1 for each US, 20 trials where the AST gives no count), and judges each phenomenon by inequalities on associative strength (V) only.
 
-The suite needs the `respondent` extra (contingency-respondent-py and session-analyzer). Neither is on PyPI yet, so install them from their checkouts before the extra; without them the suite is skipped. Examples are found through `$RESPONDENT_CONFORMANCE_ROOT`, else an ancestor directory holding `contingency-respondent-dsl/conformance/tier-b`; the suite is skipped without them.
+The suite needs the `respondent` extra (contingency-respondent-py and session-analyzer). contingency-respondent-py is not on PyPI yet, so install it from its checkout before the extra; without them the suite is skipped. Examples are found through `$RESPONDENT_CONFORMANCE_ROOT`, else an ancestor directory holding `contingency-respondent-dsl/conformance/tier-b`; the suite is skipped without them.
 
 ```bash
-.venv/bin/python -m pip install -e <contingency-respondent-py> -e <session-analyzer>
+.venv/bin/python -m pip install -e <contingency-respondent-py>
 .venv/bin/python -m pip install -e ".[respondent,test]"
 .venv/bin/pytest tests/test_respondent_laws.py
 ```

@@ -48,7 +48,7 @@ hil = [
 ]
 respondent = [
   # Law suite of the Tier B respondent procedures (tests/test_respondent_laws.py).
-  # Neither package is on PyPI yet; install them from their checkouts first.
+  # contingency-respondent-py is not on PyPI yet; install it from its checkout first.
   "contingency-respondent-py",
   "operantkit-session-analyzer",
 ]

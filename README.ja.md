@@ -10,7 +10,7 @@ contingency-bench は、大規模言語モデル (LLM) が並立変動時隔 (VI
 
 ## インストール
 
-Python 3.11 以上。contingency-bench はまだ PyPI に公開されていないので、GitHub から入れます。依存する numpy と scipy は PyPI から入ります。`hil` の追加依存には、PyPI に無い OperantKit のパッケージが 6 つ要ります。GitHub から入れる手順は[ホスト側の実行](#ホスト側の実行)にあります。
+Python 3.11 以上。contingency-bench はまだ PyPI に公開されていないので、GitHub から入れます。依存する numpy と scipy は PyPI から入ります。`hil` の追加依存では、pyserial と OperantKit のパッケージ 6 つも PyPI から入ります（[ホスト側の実行](#ホスト側の実行)）。
 
 ```bash
 pip install git+https://github.com/OperantKit/contingency-bench
@@ -194,17 +194,10 @@ Teensy が判定するセッション ([機器での判定](#機器での判定)
 
 `contingency-bench-hil-crf` は、基板に対して OperantKit のセッションを回します。既定では、どの反応を強化するかをホストが判定します。DSL の式を contingency-py のスケジュールに渡し、session-runner の `SessionRunner` が OKL のログを書き、experiment-io の `drive` がホストの単調増加の時計でシリアルポートから反応を読み、強化子の命令を送ります。`--decision device` を付けると、Teensy が判定します ([下記](#機器での判定))。どちらにも `hil` の追加依存 (pyserial と OperantKit のパッケージ) が要ります。
 
-OperantKit のパッケージは PyPI に無いので、`pip install "contingency-bench[hil] @ git+…"` だけでは `No matching distribution found` で失敗します。1 つのコマンドで、全部の GitHub の場所を pip に渡します。PyPI にある `experiment-core` という名前のパッケージは無関係のプロジェクトで、GitHub の場所を渡すと、pip はそちらを探しません。
+追加依存を付けて contingency-bench を GitHub から入れます。pyserial と OperantKit のパッケージは pip が PyPI から入れます。
 
 ```bash
-pip install \
-    "operantkit-session-recorder @ git+https://github.com/OperantKit/session-recorder" \
-    "operantkit-experiment-core @ git+https://github.com/OperantKit/experiment-core" \
-    "operantkit-contingency-dsl-py @ git+https://github.com/OperantKit/contingency-dsl-py" \
-    "operantkit-contingency-py @ git+https://github.com/OperantKit/contingency-py" \
-    "operantkit-experiment-io @ git+https://github.com/OperantKit/experiment-io" \
-    "operantkit-session-runner @ git+https://github.com/OperantKit/session-runner" \
-    "contingency-bench[hil] @ git+https://github.com/OperantKit/contingency-bench"
+pip install "contingency-bench[hil] @ git+https://github.com/OperantKit/contingency-bench"
 pip check
 ```
 
@@ -346,10 +339,10 @@ python -m contingency_bench.laws --table
 
 `tests/test_respondent_laws.py` は、パヴロフ型 (レスポンデント) の現象のうち、どれを Rescorla–Wagner モデル (Rescorla & Wagner, 1972) が予測するかを確かめます。contingency-respondent-dsl の Tier B の conformance の例 (`expected_ast`) を全部、contingency-respondent-py の展開器と session-analyzer の複合 CS の Rescorla–Wagner モデルに通し (全刺激 α = 0.3、β = 1、各 US の λ = 1、AST に回数が無い段階は 20 試行)、現象を連合強度 (V) の不等式だけで判定します。
 
-スイートには extra の `respondent` (contingency-respondent-py と session-analyzer) が要ります。どちらもまだ PyPI に無いので、extra の前にそれぞれの checkout から入れます。入っていなければスイートを飛ばします。例の置き場は `$RESPONDENT_CONFORMANCE_ROOT`、無ければ `contingency-respondent-dsl/conformance/tier-b` を持つ祖先のディレクトリで、見つからなければスイートを飛ばします。
+スイートには extra の `respondent` (contingency-respondent-py と session-analyzer) が要ります。contingency-respondent-py はまだ PyPI に無いので、extra の前に checkout から入れます。入っていなければスイートを飛ばします。例の置き場は `$RESPONDENT_CONFORMANCE_ROOT`、無ければ `contingency-respondent-dsl/conformance/tier-b` を持つ祖先のディレクトリで、見つからなければスイートを飛ばします。
 
 ```bash
-.venv/bin/python -m pip install -e <contingency-respondent-py> -e <session-analyzer>
+.venv/bin/python -m pip install -e <contingency-respondent-py>
 .venv/bin/python -m pip install -e ".[respondent,test]"
 .venv/bin/pytest tests/test_respondent_laws.py
 ```
