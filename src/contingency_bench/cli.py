@@ -10,6 +10,8 @@ from collections.abc import Sequence
 from contingency_bench.benchmark import (
     REFERENCE_SENSITIVITY_BOUNDS,
     BenchmarkResult,
+    ReplicationIntervals,
+    check_replications,
     check_sensitivity_bounds,
     run_benchmark,
 )
@@ -110,6 +112,56 @@ def _print_intervals(
     print("n/a: fewer than three usable conditions, or no spread in the reinforcement ratios.")
 
 
+def _print_replication_row(
+    model: str, responses: str, replications: int, intervals: ReplicationIntervals | None
+) -> None:
+    if intervals is None:
+        cells = ["n/a"] * 5
+    else:
+        cells = [
+            f"{intervals.n_runs}/{replications}",
+            f"{intervals.sensitivity:.4f}",
+            f"{intervals.sensitivity_sd:.4f}",
+            _format_interval(intervals.sensitivity_ci),
+            _format_interval(intervals.bias_ci),
+        ]
+    print(
+        f"{model:<25} | {responses:<6} | {cells[0]:<7} | {cells[1]:<8} | {cells[2]:<8} | "
+        f"{cells[3]:<20} | {cells[4]}"
+    )
+
+
+def _print_replications(results: Sequence[BenchmarkResult]) -> None:
+    repeated = [res for res in results if res.replications > 1]
+    if not repeated:
+        print("For intervals that include it, repeat the runs with --replications R.")
+        return
+    print()
+    print("=" * 112)
+    print("INTERVALS FROM REPEATED RUNS")
+    print(
+        f"{'Model':<25} | {'Resp.':<6} | {'runs':<7} | {'mean a':<8} | {'SD of a':<8} | "
+        f"{'a 95% CI':<20} | log b 95% CI"
+    )
+    print("-" * 112)
+    for res in repeated:
+        _print_replication_row(res.model, "unrein", res.replications, res.replicated_unreinforced)
+        _print_replication_row(res.model, "total", res.replications, res.replicated_total)
+    print("=" * 112)
+    print("runs: runs with a fit / all runs. The t intervals (runs - 1 degrees of freedom) are for")
+    print("the mean of the estimates over runs; they do not correct a bias of the estimate itself.")
+    print("The tables above, including any equivalence test, use the first run only.")
+    if any(
+        fit is None or fit.n_runs < res.replications
+        for res in repeated
+        for fit in (res.replicated_unreinforced, res.replicated_total)
+    ):
+        print(
+            "Warning: runs without a fit (see n/a above) were left out; "
+            "more --steps make them rarer."
+        )
+
+
 def _print_summary(
     results: Sequence[BenchmarkResult],
     bounds: tuple[float, float] | None = None,
@@ -133,6 +185,7 @@ def _print_summary(
     print("a (total) : GML sensitivity using total responses (biased upward; legacy).")
     print("Note: Lower a (unrein) -> higher estimated beta -> stronger behavioral inertia.")
     _print_intervals(results, bounds)
+    _print_replications(results)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -173,6 +226,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--replications",
+        type=int,
+        metavar="R",
+        default=1,
+        help=(
+            "Independent runs of all conditions per model (default: 1). With 2 or more, "
+            "also print intervals from the variation between runs; they narrow quickly up "
+            "to about 10 runs. Live runs make R times as many API calls."
+        ),
+    )
+    parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
@@ -186,6 +250,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             check_sensitivity_bounds(bounds)
         except ValueError as error:
             parser.error(str(error))
+    try:
+        check_replications(args.replications)
+    except ValueError as error:
+        parser.error(str(error))
 
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
@@ -199,6 +267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         steps_per_condition=args.steps,
         mock_betas=DEFAULT_MOCK_BETAS,
         sensitivity_bounds=bounds,
+        replications=args.replications,
     )
     _print_summary(results, bounds)
     return 0

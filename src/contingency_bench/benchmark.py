@@ -8,6 +8,10 @@ sensitivity.
 
 Each fit also carries confidence intervals and a two one-sided test (TOST) of
 whether its sensitivity lies inside equivalence bounds around strict matching.
+Those come from one run of the conditions and reflect only how far its points lie
+from the fitted line. :func:`run_benchmark` can repeat the whole set of conditions;
+:func:`estimate_replication_intervals` then takes the intervals from the variation
+of the fits between the runs.
 
 References
 ----------
@@ -28,11 +32,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
+from scipy import stats
 
 from contingency_bench.llm_client import BaseLLMClient, MockLLMClient
 from contingency_bench.matching import (
     EquivalenceResult,
     MatchingIntervals,
+    MatchingParameters,
     estimate_matching_intervals,
     estimate_matching_parameters,
 )
@@ -60,12 +66,36 @@ REFERENCE_SENSITIVITY_BOUNDS: tuple[float, float] = (0.90, 1.11)
 
 
 @dataclass(frozen=True)
+class ReplicationIntervals:
+    """Means of the GML estimates over repeated runs, with t intervals.
+
+    An interval is for the expected value of the estimate at the given number of
+    trials per condition. It covers the variation between runs, not a systematic
+    error of the fit: if the estimate is biased, the interval is centered on the
+    biased value.
+    """
+
+    sensitivity: float  # mean a
+    bias: float  # mean log b (natural log)
+    sensitivity_sd: float  # between runs
+    bias_sd: float
+    sensitivity_ci: tuple[float, float]
+    bias_ci: tuple[float, float]
+    confidence: float  # level of the two intervals
+    n_runs: int  # runs that gave a fit
+
+
+@dataclass(frozen=True)
 class BenchmarkResult:
     """Aggregated GML-fit result for a single LLM subject.
 
     The intervals and equivalence tests are ``None`` when the fit has fewer
     than three usable conditions or no spread in the reinforcement ratios.
     Intervals of the bias are in natural-log units, like ``bias``.
+
+    With ``replications`` > 1, the ``replicated_*`` fields summarize all runs and
+    every other field describes the first run only. The ``replicated_*`` fields are
+    ``None`` when fewer than two runs gave a fit.
     """
 
     model: str
@@ -78,6 +108,9 @@ class BenchmarkResult:
     intervals_total: MatchingIntervals | None = None
     equivalence_unreinforced: EquivalenceResult | None = None
     equivalence_total: EquivalenceResult | None = None
+    replications: int = 1
+    replicated_unreinforced: ReplicationIntervals | None = None
+    replicated_total: ReplicationIntervals | None = None
 
 
 def check_sensitivity_bounds(bounds: tuple[float, float]) -> None:
@@ -85,6 +118,63 @@ def check_sensitivity_bounds(bounds: tuple[float, float]) -> None:
     lower, upper = bounds
     if not (math.isfinite(lower) and math.isfinite(upper) and lower < upper):
         raise ValueError(f"sensitivity bounds must be finite with lower < upper, got {bounds}")
+
+
+def check_replications(replications: int) -> None:
+    """Raise ``ValueError`` unless ``replications`` is at least 1."""
+    if replications < 1:
+        raise ValueError(f"replications must be at least 1, got {replications}")
+
+
+def estimate_replication_intervals(
+    fits: Sequence[MatchingParameters | MatchingIntervals | None],
+    confidence: float = 0.95,
+) -> ReplicationIntervals | None:
+    """Return t intervals of sensitivity and bias from the fits of repeated runs.
+
+    Parameters
+    ----------
+    fits:
+        One fit per independent run of the same subject on the same conditions.
+        ``None`` stands for a run without a fit and is left out.
+    confidence:
+        Confidence level of the intervals, between 0 and 1.
+
+    Returns
+    -------
+    ReplicationIntervals | None
+        ``None`` if fewer than two runs have a fit.
+
+    Raises
+    ------
+    ValueError
+        If ``confidence`` is not between 0 and 1.
+    """
+    if not 0.0 < confidence < 1.0:
+        raise ValueError(f"confidence must be between 0 and 1, got {confidence}")
+    used = [fit for fit in fits if fit is not None]
+    n = len(used)
+    if n < 2:
+        return None
+
+    factor = float(stats.t.ppf(0.5 + confidence / 2, n - 1)) / math.sqrt(n)
+
+    def summarize(values: list[float]) -> tuple[float, float, tuple[float, float]]:
+        mean, sd = float(np.mean(values)), float(np.std(values, ddof=1))
+        return mean, sd, (mean - factor * sd, mean + factor * sd)
+
+    a, a_sd, a_ci = summarize([fit.sensitivity for fit in used])
+    log_b, log_b_sd, log_b_ci = summarize([fit.bias for fit in used])
+    return ReplicationIntervals(
+        sensitivity=a,
+        bias=log_b,
+        sensitivity_sd=a_sd,
+        bias_sd=log_b_sd,
+        sensitivity_ci=a_ci,
+        bias_ci=log_b_ci,
+        confidence=confidence,
+        n_runs=n,
+    )
 
 
 def run_condition(
@@ -163,6 +253,37 @@ def estimate_beta_from_sensitivity(
     return best_beta
 
 
+def _run_conditions(
+    client: BaseLLMClient, conditions: Sequence[tuple[float, float]], steps: int
+) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """Run every condition once; return (response, reinforcement) ratio pairs.
+
+    The first list uses unreinforced responses, the second total responses.
+    Davison (2021) showed unreinforced responses give an unbiased sensitivity
+    estimate; total responses bias upward at high reinforcer rates. Each variant
+    keeps its own aligned pairs so the strict-zip contract of
+    ``estimate_matching_parameters`` is upheld.
+    """
+    unrein_pairs: list[tuple[float, float]] = []
+    total_pairs: list[tuple[float, float]] = []
+
+    for r1, r2 in conditions:
+        b, r = run_condition(client, (r1, r2), steps=steps)
+        if r[1] <= 0:
+            continue
+        r_ratio = r[0] / r[1]
+        unrein = [b[i] - r[i] for i in range(2)]
+        if unrein[1] > 0:
+            unrein_pairs.append((unrein[0] / unrein[1], r_ratio))
+        if b[1] > 0:
+            total_pairs.append((b[0] / b[1], r_ratio))
+    return unrein_pairs, total_pairs
+
+
+def _fit_intervals(pairs: Sequence[tuple[float, float]]) -> MatchingIntervals | None:
+    return estimate_matching_intervals([b for b, _ in pairs], [r for _, r in pairs])
+
+
 def _sensitivity_equivalence(
     intervals: MatchingIntervals | None, bounds: tuple[float, float] | None
 ) -> EquivalenceResult | None:
@@ -178,6 +299,7 @@ def run_benchmark(
     conditions: Sequence[tuple[float, float]] = DEFAULT_CONDITIONS,
     mock_betas: dict[str, float] | None = None,
     sensitivity_bounds: tuple[float, float] | None = None,
+    replications: int = 1,
 ) -> list[BenchmarkResult]:
     """Run the policy-compression benchmark across one or more LLM subjects.
 
@@ -203,12 +325,19 @@ def run_benchmark(
         computed. :data:`REFERENCE_SENSITIVITY_BOUNDS` is the range Baum (1979)
         calls good approximations to matching; it was not proposed for an
         equivalence test.
+    replications:
+        Independent runs of the whole set of conditions per model. With two or
+        more, the result also carries intervals from the variation between the
+        runs. Live runs make this many times as many API calls. The equivalence
+        test uses the first run only.
 
     Raises
     ------
     ValueError
-        If ``sensitivity_bounds`` are not finite with lower < upper.
+        If ``sensitivity_bounds`` are not finite with lower < upper, or
+        ``replications`` is less than 1.
     """
+    check_replications(replications)
     if sensitivity_bounds is not None:
         check_sensitivity_bounds(sensitivity_bounds)
 
@@ -216,6 +345,7 @@ def run_benchmark(
     logger.info("LLM Behavioral Characteristics (Policy Compression) Benchmark")
     logger.info("Mode: %s", "Mock (Simulation)" if use_mock else "Live API")
     logger.info("Steps per condition: %d", steps_per_condition)
+    logger.info("Replications: %d", replications)
     logger.info("=" * 60)
 
     steps_per_condition = equate_training_steps(conditions, steps_per_condition)
@@ -234,24 +364,7 @@ def run_benchmark(
 
             client = APILLMClient(model_name)
 
-        # Davison (2021) showed unreinforced responses give an unbiased
-        # sensitivity estimate; total responses bias upward at high reinforcer
-        # rates. Both variants are reported for comparison. Each variant
-        # maintains its own aligned (b, r) pair list so the strict-zip contract
-        # of estimate_matching_parameters is upheld.
-        unrein_pairs: list[tuple[float, float]] = []
-        total_pairs: list[tuple[float, float]] = []
-
-        for r1, r2 in conditions:
-            b, r = run_condition(client, (r1, r2), steps=steps_per_condition)
-            if r[1] <= 0:
-                continue
-            r_ratio = r[0] / r[1]
-            unrein = [b[i] - r[i] for i in range(2)]
-            if unrein[1] > 0:
-                unrein_pairs.append((unrein[0] / unrein[1], r_ratio))
-            if b[1] > 0:
-                total_pairs.append((b[0] / b[1], r_ratio))
+        unrein_pairs, total_pairs = _run_conditions(client, conditions, steps_per_condition)
 
         params = estimate_matching_parameters(
             [p[0] for p in unrein_pairs], [p[1] for p in unrein_pairs]
@@ -259,13 +372,17 @@ def run_benchmark(
         params_total = estimate_matching_parameters(
             [p[0] for p in total_pairs], [p[1] for p in total_pairs]
         )
-        intervals = estimate_matching_intervals(
-            [p[0] for p in unrein_pairs], [p[1] for p in unrein_pairs]
-        )
-        intervals_total = estimate_matching_intervals(
-            [p[0] for p in total_pairs], [p[1] for p in total_pairs]
-        )
+        intervals = _fit_intervals(unrein_pairs)
+        intervals_total = _fit_intervals(total_pairs)
         est_beta = estimate_beta_from_sensitivity(params.sensitivity, steps=1000)
+
+        # Repeated after everything else, so that under a fixed seed the fields of
+        # the first run do not depend on the number of replications.
+        fits_unrein, fits_total = [intervals], [intervals_total]
+        for _ in range(replications - 1):
+            more_unrein, more_total = _run_conditions(client, conditions, steps_per_condition)
+            fits_unrein.append(_fit_intervals(more_unrein))
+            fits_total.append(_fit_intervals(more_total))
 
         result = BenchmarkResult(
             model=model_name,
@@ -278,6 +395,9 @@ def run_benchmark(
             intervals_total=intervals_total,
             equivalence_unreinforced=_sensitivity_equivalence(intervals, sensitivity_bounds),
             equivalence_total=_sensitivity_equivalence(intervals_total, sensitivity_bounds),
+            replications=replications,
+            replicated_unreinforced=estimate_replication_intervals(fits_unrein),
+            replicated_total=estimate_replication_intervals(fits_total),
         )
         results.append(result)
         logger.info(
