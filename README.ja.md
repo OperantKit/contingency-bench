@@ -389,6 +389,10 @@ CS 8 秒あたりの餌皿への進入が、AX− では A+ の 0.73 倍 (セッ
 A+ は 10 前後のままでした。R–W が予測する弁別 (AX− の ΣV が V_A より小さい) と向きが合います。
 このデータには X の加算検査・遅延検査はありません。
 
+## インターバル記録法の誤差
+
+`tests/test_interval_recording_error.py` は、生成した行動を部分インターバル記録・全インターバル記録・瞬間タイムサンプリングで採点し、誤差を公表値と期待値に照らします。`analytics.discontinuous_recording` を持つ session-analyzer が要り、無ければ飛ばします。インターバルの長さごとの誤差は[インターバル記録法の誤差](docs/ja/interval-recording-error.md)にあります。
+
 ## AI のコーディングエージェント向け
 
 AI のコーディングエージェント向けの案内は [AGENTS.md](AGENTS.md) にあります。

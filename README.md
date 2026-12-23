@@ -391,6 +391,10 @@ Recorded data for row 9: in a public MED-PC dataset of an A+ / AX− procedure i
 stayed near 10. That is the discrimination R–W predicts (ΣV of AX− below V_A); the
 data have no summation or retardation test of X.
 
+## Error of interval recording methods
+
+`tests/test_interval_recording_error.py` scores generated behavior by partial-interval recording, whole-interval recording and momentary time sampling, and compares the errors with published values and with their expected values. It needs a session-analyzer that has `analytics.discontinuous_recording`, and is skipped without it. [Error of interval recording methods](docs/en/interval-recording-error.md) has the errors by interval length.
+
 ## For AI coding agents
 
 Guidance for AI coding agents is in [AGENTS.md](AGENTS.md).

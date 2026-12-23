@@ -22,9 +22,10 @@ env:
     session-runner
   # Branch, tag or SHA to take the siblings from.
   OPERANTKIT_SIBLING_REF: main
-  # Test files that may be skipped as a whole: they need session-analyzer from
-  # the respondent extra, which this workflow does not install.
-  ALLOWED_SKIPS: "tests/test_respondent_laws.py tests/test_matching_holdout.py"
+  # Test files that may be skipped as a whole: they need session-analyzer
+  # (test_respondent_laws.py and test_matching_holdout.py from the respondent
+  # extra), which this workflow does not install.
+  ALLOWED_SKIPS: "tests/test_respondent_laws.py tests/test_matching_holdout.py tests/test_interval_recording_error.py"
   # Repos the tests read from the parent directory (cloned, not installed).
   OPERANTKIT_NEIGHBORS: ""
 
