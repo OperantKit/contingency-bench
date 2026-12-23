@@ -198,12 +198,12 @@ OperantKit のパッケージは PyPI に無いので、`pip install "contingenc
 
 ```bash
 pip install \
-    "session-recorder @ git+https://github.com/OperantKit/session-recorder" \
-    "experiment-core @ git+https://github.com/OperantKit/experiment-core" \
-    "contingency-dsl-py @ git+https://github.com/OperantKit/contingency-dsl-py" \
-    "contingency-py @ git+https://github.com/OperantKit/contingency-py" \
-    "experiment-io @ git+https://github.com/OperantKit/experiment-io" \
-    "session-runner @ git+https://github.com/OperantKit/session-runner" \
+    "operantkit-session-recorder @ git+https://github.com/OperantKit/session-recorder" \
+    "operantkit-experiment-core @ git+https://github.com/OperantKit/experiment-core" \
+    "operantkit-contingency-dsl-py @ git+https://github.com/OperantKit/contingency-dsl-py" \
+    "operantkit-contingency-py @ git+https://github.com/OperantKit/contingency-py" \
+    "operantkit-experiment-io @ git+https://github.com/OperantKit/experiment-io" \
+    "operantkit-session-runner @ git+https://github.com/OperantKit/session-runner" \
     "contingency-bench[hil] @ git+https://github.com/OperantKit/contingency-bench"
 pip check
 ```

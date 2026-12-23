@@ -63,7 +63,7 @@ jobs:
           python -m pip install --upgrade pip
           for dep in $OPERANTKIT_SIBLINGS; do
             python -m pip install --no-cache-dir \
-              "$dep @ git+https://github.com/OperantKit/$dep@$OPERANTKIT_SIBLING_REF"
+              "git+https://github.com/OperantKit/$dep@$OPERANTKIT_SIBLING_REF"
           done
 
       # The schedule classes of contingency-py need the contingency_core
