@@ -48,7 +48,7 @@ pub const BD_BAD_REQUEST: c_int = 4;
 pub const BD_NO_ROOM: c_int = 5;
 
 /// Schedule types that draw random numbers and so need `params.seed`.
-const SEEDED_TYPES: [&str; 8] = [
+const SEEDED_TYPES: [&str; 9] = [
     "VR",
     "RR",
     "VI",
@@ -57,6 +57,7 @@ const SEEDED_TYPES: [&str; 8] = [
     "RT",
     "MatchingToSample",
     "GoNoGo",
+    "DeltaP",
 ];
 
 /// Operandum name used for device responses (the fixtures' `"main"`).

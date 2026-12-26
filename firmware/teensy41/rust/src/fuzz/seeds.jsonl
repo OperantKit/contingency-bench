@@ -35,6 +35,7 @@
 {"cmd":"load","schedule":{"type":"Escape","params":{"trial_duration":5,"iti":10}}}
 {"cmd":"load","schedule":{"type":"MatchingToSample","params":{"n_comparisons":2,"sample_duration":1,"choice_timeout":5,"iti":2,"seed":1,"consequence":{"type":"CRF","params":{}}}}}
 {"cmd":"load","schedule":{"type":"GoNoGo","params":{"go_probability":0.5,"response_window":2,"iti":2,"seed":1}}}
+{"cmd":"load","schedule":{"type":"DeltaP","params":{"interval":5,"p_r":0.5,"p_nor":0.1,"seed":1}}}
 {"cmd":"load","schedule":{"type":"FR","params":{"n":0}}}
 {"cmd":"load","schedule":{"type":"FR","params":{"n":U64_MAX}}}
 {"cmd":"load","schedule":{"type":"FI","params":{"interval":5e-324}}}

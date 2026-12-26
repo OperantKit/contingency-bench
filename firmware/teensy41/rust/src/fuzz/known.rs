@@ -53,6 +53,9 @@ known! {
     gonogo_with_tiny_trials: "does not return: GoNoGo steps through the elapsed time one trial at a time" => [
         r#"{"cmd":"load","schedule":{"type":"GoNoGo","params":{"go_probability":0.5,"iti":1e-9,"response_window":1e-9,"seed":0}}};step 0.0 true;step 1.0 true"#,
     ];
+    deltap_with_tiny_cycles: "does not return: DeltaP decides the elapsed cycles one at a time" => [
+        r#"{"cmd":"load","schedule":{"type":"DeltaP","params":{"interval":1e-9,"p_r":0.5,"p_nor":0.1,"seed":1}}};step 0.0 true;step 1000.0 true"#,
+    ];
     vr_with_a_huge_mean: "panics in a debug build: the ratios of VR add up past the integer range" => [
         r#"{"cmd":"load","schedule":{"type":"VR","params":{"mean":1e300,"n_intervals":12,"seed":0}}}"#,
     ];

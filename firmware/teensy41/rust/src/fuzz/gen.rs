@@ -80,6 +80,7 @@ fn atomic() -> BoxedStrategy<Value> {
         spec("FT", vec![("interval", real())]),
         spec("VT", vec![("mean_interval", real()), ("n_intervals", count()), ("seed", seed())]),
         spec("RT", vec![("mean_interval", real()), ("seed", seed())]),
+        spec("DeltaP", vec![("interval", real()), ("p_r", real()), ("p_nor", real()), ("seed", seed())]),
         spec("DRO", vec![("interval", real()), ("dro_type", text(&["resetting", "momentary"]))]),
         spec("DRL", vec![("interval", real())]),
         spec("DRH", vec![("response_count", count()), ("time_window", real())]),
