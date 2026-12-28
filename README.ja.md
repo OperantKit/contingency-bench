@@ -221,7 +221,9 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 | `--report-timeout` | セッションの後、機器の `report` をこの秒数まで待つ (既定 5) |
 | `--realtime` | ホストのループを macOS の時間制約スレッドで回す (experiment-io の `time_constraint`、周期 = 1 ms の poll 間隔)。適用できたかは要約の `realtime` に残る。`--decision device` とは併用できない |
 
-`--decision host` では、セッションの前に機器を止め、JSON の行に戻し (Rust で回すと `proto rs` のまま残ります)、受信の溜まりを捨ててから、`sync` で模擬の被験体を動かし始めます。セッションの時刻はホストの時計です。反応ごとに、`drive` がセッションに渡す瞬間の時刻を付け、機器の時刻は記録として残します。セッションの後、機器をもう一度止めて `report` を受け取ります。`drive` はポートを閉じるので、そのためにもう一度開きます。要約の JSON には `finished`・`n_reinforcers`・`n_responses`・`elapsed_s`・`host_minus_device_ms` (反応ごとの、受け取った時刻 − 機器の `ts`。2 つの時計は `sync` でしかつながっていないので、伝送の遅れに一定のずれが足された値) と、`"device"` の下に機器の report が入り、`contingency-bench-hil-latency --device-report` がそれを読みます。強化子の回数に届かなかったとき、または機器が report を返さなかったとき、終了コードは 1 です。ポートを開けないなどの誤りでは 2 です。同じ実行は `contingency_bench.hil_crf` の `run_crf` でも使えます。
+`--decision host` では、セッションの前に機器を止め、JSON の行に戻し (Rust で回すと `proto rs` のまま残ります)、受信の溜まりを捨ててから、`sync` で模擬の被験体を動かし始めます。セッションの時刻はホストの時計です。反応ごとに、`drive` がセッションに渡す瞬間の時刻を付け、機器の時刻は記録として残します。セッションの後、機器をもう一度止めて `report` を受け取ります。`drive` はポートを閉じるので、そのためにもう一度開きます。要約の JSON には `finished`・`n_reinforcers`・`n_responses`・`elapsed_s`・`host_minus_device_ms` (反応ごとの、受け取った時刻 − 機器の `ts`。2 つの時計は `sync` でしかつながっていないので、伝送の遅れに一定のずれが足された値) と、`"device"` の下に機器の report が入り、`contingency-bench-hil-latency --device-report` がそれを読みます。強化子の回数に届かなかったとき、機器が report を返さなかったとき、または OKL のログの一部を書けなかったとき、終了コードは 1 です。ポートを開けないなどの誤りでは 2 です。同じ実行は `contingency_bench.hil_crf` の `run_crf` でも使えます。
+
+どちらの判定でも、OKL のログは別のスレッドが書くので、ディスクが混んでいても、その待ち時間は測る遅れに入りません。ログを書けなくなると、すぐ標準エラーに知らせてセッションは続け、行をメモリに残して、書けるようになりしだい書きます。終わりにはさらに 5 秒試し、それでも書けない行が残れば、要約の `log_error` にその行数が入ります (全部書けたときは `null`)。測った値はそのまま残ります。プロセスが強制終了されたときは、まだ書いていない行が失われます。
 
 同じ CRF のセッションは、contingency-rs の `contingency-hil-serial` バイナリで Rust からも回せます (`cargo run --release --features serial --bin contingency-hil-serial -- --port /dev/cu.usbmodemXXXX --reinforcers 200 --duration 0.05 --summary host.json`)。`proto rs` で基板を切り替え、contingency-rs の CRF をシリアル接続で回し、同じキーの要約を書きます。こちらの `host_minus_device_ms` は空です。
 

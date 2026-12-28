@@ -147,6 +147,7 @@ class DeviceRun:
     device: dict[str, Any] | None = None
     n_errors: int = 0
     first_error: dict[str, Any] | None = None
+    log_error: str | None = None
 
 
 def run_device(
@@ -163,56 +164,56 @@ def run_device(
     """Load ``dsl`` on the device, run until ``reinforcers``, and fetch its report.
 
     Raises :class:`DeviceUnsupportedError` before anything starts when the
-    device cannot decide the schedule.
+    device cannot decide the schedule. ``log_error`` of the result is not
+    ``None`` when ``okl_path`` lacks lines.
     """
     from experiment_core import ReinforcerEndEvent, ReinforcerStartEvent, ResponseEvent
-    from session_recorder import OklSink
+
+    from contingency_bench.hil_log import hil_log
 
     if reinforcers < 1:
         raise ValueError("reinforcers must be >= 1")
     schedule = device_schedule(dsl)  # refuses before the port is touched
-    sink: list[OklSink] = []
+    with hil_log(okl_path) as log:
 
-    def on_start(session_start: float, firmware: str | None) -> None:
-        if okl_path is None:
-            return
-        okl = OklSink(okl_path)
-        okl.write_header(
-            session_name="hil-crf",
-            clock_type=DEVICE_CLOCK_TYPE,
-            session_start=session_start,
-            metadata={
-                "dsl": dsl,
-                "backend": "serial",
-                "decision": "device",
-                "device_firmware": str(firmware),
-                "reinforcer_duration_s": reinforcer_duration,
-            },
+        def on_start(session_start: float, firmware: str | None) -> None:
+            if log.sink is None:
+                return
+            log.sink.write_header(
+                session_name="hil-crf",
+                clock_type=DEVICE_CLOCK_TYPE,
+                session_start=session_start,
+                metadata={
+                    "dsl": dsl,
+                    "backend": "serial",
+                    "decision": "device",
+                    "device_firmware": str(firmware),
+                    "reinforcer_duration_s": reinforcer_duration,
+                },
+            )
+
+        def on_event(event: DeviceEvent) -> None:
+            if log.sink is None:
+                return
+            if event.kind == "response":
+                log.sink.emit(ResponseEvent(id=event.index, timestamp=event.ts, operandum=0))
+            elif event.kind == "reinforcer_start":
+                log.sink.emit(ReinforcerStartEvent(id=event.index, timestamp=event.ts, operandum=0))
+            else:
+                log.sink.emit(ReinforcerEndEvent(id=event.index, timestamp=event.ts, operandum=0))
+
+        run = drive_device(
+            open_port,
+            schedule,
+            reinforcers=reinforcers,
+            reinforcer_duration=reinforcer_duration,
+            clock=clock or time.monotonic,
+            on_start=on_start,
+            on_event=on_event,
+            max_duration=max_duration,
+            report_timeout=report_timeout,
+            label=dsl,
         )
-        sink.append(okl)
-
-    def on_event(event: DeviceEvent) -> None:
-        if not sink:
-            return
-        if event.kind == "response":
-            sink[0].emit(ResponseEvent(id=event.index, timestamp=event.ts, operandum=0))
-        elif event.kind == "reinforcer_start":
-            sink[0].emit(ReinforcerStartEvent(id=event.index, timestamp=event.ts, operandum=0))
-        else:
-            sink[0].emit(ReinforcerEndEvent(id=event.index, timestamp=event.ts, operandum=0))
-
-    run = drive_device(
-        open_port,
-        schedule,
-        reinforcers=reinforcers,
-        reinforcer_duration=reinforcer_duration,
-        clock=clock or time.monotonic,
-        on_start=on_start,
-        on_event=on_event,
-        max_duration=max_duration,
-        report_timeout=report_timeout,
-        label=dsl,
-    )
     return DeviceRun(
         dsl=dsl,
         target_reinforcers=run.target_reinforcers,
@@ -229,4 +230,5 @@ def run_device(
         device=run.device,
         n_errors=run.n_errors,
         first_error=run.first_error,
+        log_error=log.error,
     )

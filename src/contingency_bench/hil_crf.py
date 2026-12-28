@@ -24,6 +24,10 @@ loop's thread gets the time-constraint scheduling policy for the session and
 the standard policy back afterwards. Whether the policy was applied is kept
 under ``"realtime"`` in the summary; not getting it does not fail the run.
 
+The OKL log is written by a thread of its own (``contingency_bench.hil_log``),
+so a slow disk is not part of the measured latencies. Lines that could not be
+written are reported under ``"log_error"``; the measurement is kept.
+
 Requires the ``hil`` extra (pyserial and the OperantKit packages).
 """
 
@@ -63,6 +67,7 @@ class HilRun:
     host_minus_device_ms: list[float] = field(default_factory=list)
     device: dict[str, Any] | None = None
     realtime: dict[str, Any] | None = None
+    log_error: str | None = None
 
 
 def _default_clock() -> Clock:
@@ -156,13 +161,15 @@ def run_crf(
     ``open_port`` is called twice: once for the session (``drive`` closes it)
     and once to stop the device and fetch its report. ``realtime`` runs
     ``drive`` on a time-constraint thread with period ``poll_interval``.
+    ``log_error`` of the result is not ``None`` when ``okl_path`` lacks lines.
     """
     from experiment_core import ReinforcementCountExit
     from experiment_io import drive
     from experiment_io.hw.backends.serial import SerialOperandum, SerialReinforcer
     from experiment_io.hw.protocols import ResponseSample
-    from session_recorder import OklSink
     from session_runner import SessionConfig, SessionRunner, tee
+
+    from contingency_bench.hil_log import hil_log
 
     if reinforcers < 1:
         raise ValueError("reinforcers must be >= 1")
@@ -175,72 +182,75 @@ def run_crf(
         "reinforcer_duration_s": reinforcer_duration,
     }
 
-    sinks = []
-    if okl_path is not None:
-        from contingency_bench.hil_device import check_decision_clock
+    with hil_log(okl_path) as log:
+        sinks = []
+        if log.sink is not None:
+            from contingency_bench.hil_device import check_decision_clock
 
-        check_decision_clock("host", "monotonic")
-        okl = OklSink(okl_path)
-        okl.write_header(
-            session_name="hil-crf", clock_type="monotonic", session_start=clock(), metadata=metadata
-        )
-        sinks.append(okl)
-    runner = SessionRunner(
-        SessionConfig(
-            name="hil-crf",
-            schedule=schedule,
-            exit_condition=ReinforcementCountExit(count=reinforcers),
-            metadata=metadata,
-        ),
-        sink=tee(*sinks),
-        clock=clock,
-    )
-
-    port = open_port()
-    _send(port, {"cmd": "stop"})
-    # The firmware keeps the protocol a contingency-hil-serial run switched it to.
-    _send(port, {"cmd": "proto", "p": "json"})
-    _wait(clock, _SETTLE_S)
-    reset = getattr(port, "reset_input_buffer", None)
-    if callable(reset):
-        reset()
-
-    lags_ms: list[float] = []
-
-    def record(sample: ResponseSample, session_time: float) -> None:
-        lags_ms.append(round((session_time - sample.timestamp) * 1e3, 3))
-
-    t0 = clock()
-    runner.start(start_time=t0)
-    _send(port, {"cmd": "sync", "t": t0})
-
-    def run_drive() -> None:
-        drive(
-            runner,
-            operanda=[SerialOperandum(port, 0)],
-            reinforcers=[SerialReinforcer(port, 0)],
+            check_decision_clock("host", "monotonic")
+            log.sink.write_header(
+                session_name="hil-crf",
+                clock_type="monotonic",
+                session_start=clock(),
+                metadata=metadata,
+            )
+            sinks.append(log.sink)
+        runner = SessionRunner(
+            SessionConfig(
+                name="hil-crf",
+                schedule=schedule,
+                exit_condition=ReinforcementCountExit(count=reinforcers),
+                metadata=metadata,
+            ),
+            sink=tee(*sinks),
             clock=clock,
-            reinforcer_duration=reinforcer_duration,
-            max_steps=2**62,
-            max_duration=max_duration,
-            poll_interval=poll_interval,
-            on_response=record,
         )
 
-    realtime_result: dict[str, Any] | None = None
-    if realtime:
-        with _time_constraint(poll_interval) as result:
-            realtime_result = asdict(result)
-            run_drive()
-    else:
-        run_drive()
-    elapsed = clock() - t0
+        port = open_port()
+        _send(port, {"cmd": "stop"})
+        # The firmware keeps the protocol a contingency-hil-serial run switched it to.
+        _send(port, {"cmd": "proto", "p": "json"})
+        _wait(clock, _SETTLE_S)
+        reset = getattr(port, "reset_input_buffer", None)
+        if callable(reset):
+            reset()
 
-    report_port = open_port()
-    try:
-        device = _fetch_report(report_port, report_timeout)
-    finally:
-        report_port.close()
+        lags_ms: list[float] = []
+
+        def record(sample: ResponseSample, session_time: float) -> None:
+            lags_ms.append(round((session_time - sample.timestamp) * 1e3, 3))
+
+        t0 = clock()
+        runner.start(start_time=t0)
+        _send(port, {"cmd": "sync", "t": t0})
+
+        def run_drive() -> None:
+            drive(
+                runner,
+                operanda=[SerialOperandum(port, 0)],
+                reinforcers=[SerialReinforcer(port, 0)],
+                clock=clock,
+                reinforcer_duration=reinforcer_duration,
+                max_steps=2**62,
+                max_duration=max_duration,
+                poll_interval=poll_interval,
+                on_response=record,
+            )
+
+        realtime_result: dict[str, Any] | None = None
+        if realtime:
+            with _time_constraint(poll_interval) as result:
+                realtime_result = asdict(result)
+                run_drive()
+        else:
+            run_drive()
+        elapsed = clock() - t0
+
+        report_port = open_port()
+        try:
+            device = _fetch_report(report_port, report_timeout)
+        finally:
+            report_port.close()
 
     return HilRun(
         dsl=dsl,
@@ -253,6 +263,7 @@ def run_crf(
         host_minus_device_ms=lags_ms,
         device=device,
         realtime=realtime_result,
+        log_error=log.error,
     )
 
 
@@ -358,7 +369,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"warning: --realtime not applied: {run.realtime['reason']}", file=sys.stderr)
     if run.device is None:
         print("warning: no report from the device", file=sys.stderr)
-    return 0 if run.finished and run.device is not None else 1
+    return 0 if run.finished and run.device is not None and run.log_error is None else 1
 
 
 def _main_device(args: argparse.Namespace) -> int:
@@ -405,7 +416,7 @@ def _main_device(args: argparse.Namespace) -> int:
         )
     if run.device is None:
         print("warning: no report from the device", file=sys.stderr)
-    return 0 if run.finished and run.device is not None else 1
+    return 0 if run.finished and run.device is not None and run.log_error is None else 1
 
 
 if __name__ == "__main__":
