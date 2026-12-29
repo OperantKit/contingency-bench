@@ -71,7 +71,14 @@ class HilRun:
 
 
 def _default_clock() -> Clock:
-    return time.monotonic
+    from experiment_io import host_clock
+
+    return host_clock()
+
+
+def _clock_type(clock: Clock) -> str:
+    """Name of ``clock`` for the log header."""
+    return "perf_counter" if clock is time.perf_counter else "monotonic"
 
 
 def _time_constraint(period_s: float) -> AbstractContextManager[Any]:
@@ -190,7 +197,7 @@ def run_crf(
             check_decision_clock("host", "monotonic")
             log.sink.write_header(
                 session_name="hil-crf",
-                clock_type="monotonic",
+                clock_type=_clock_type(clock),
                 session_start=clock(),
                 metadata=metadata,
             )

@@ -234,7 +234,7 @@ With `--decision device` the schedule is sent to the board in a `load` command, 
 | | `--decision host` | `--decision device` |
 |---|---|---|
 | Who decides | contingency-py on the host; a reinforcer command goes to the board over USB | contingency-rs on the Teensy |
-| Times in the OKL log | The host's monotonic clock (header `clock_type = "monotonic"`) | The device's clock (`clock_type = "device"`); `session_start` is the time of the device's `started` |
+| Times in the OKL log | The host's monotonic clock (header `clock_type = "monotonic"`, or `"perf_counter"` where the former is coarser than 1 ms) | The device's clock (`clock_type = "device"`); `session_start` is the time of the device's `started` |
 | `decision` in the OKL header | `"host"` | `"device"`, with the firmware's name in `device_firmware` |
 | Schedules | What contingency-py builds from the DSL expression | CRF, EXT, FR, VR, RR, FI, VI, RI, FT, VT, RT |
 | `lat_us` in the device report | From a response to the arrival of the reinforcer command | From a response to the feeder turning on, inside the Teensy. On FT, VT and RT a reinforcer does not depend on a response, so this is not a latency there |

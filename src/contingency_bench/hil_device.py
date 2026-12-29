@@ -24,7 +24,6 @@ fixture's ``steps`` can be checked against the device (:func:`probe_fixture`).
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -207,7 +206,7 @@ def run_device(
             schedule,
             reinforcers=reinforcers,
             reinforcer_duration=reinforcer_duration,
-            clock=clock or time.monotonic,
+            clock=clock,
             on_start=on_start,
             on_event=on_event,
             max_duration=max_duration,

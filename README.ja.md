@@ -234,7 +234,7 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 | | `--decision host` | `--decision device` |
 |---|---|---|
 | 判定する側 | ホストの contingency-py。強化子の命令を USB で基板に送る | Teensy の contingency-rs |
-| OKL のログの時刻 | ホストの単調増加の時計 (ヘッダの `clock_type = "monotonic"`) | 機器の時計 (`clock_type = "device"`)。`session_start` は機器の `started` の時刻 |
+| OKL のログの時刻 | ホストの単調増加の時計 (ヘッダの `clock_type = "monotonic"`。その刻みが 1 ミリ秒より粗い環境では `"perf_counter"`) | 機器の時計 (`clock_type = "device"`)。`session_start` は機器の `started` の時刻 |
 | OKL のヘッダの `decision` | `"host"` | `"device"`。ファームウェアの名前が `device_firmware` に入る |
 | スケジュール | DSL の式から contingency-py が組み立てられる物 | CRF・EXT・FR・VR・RR・FI・VI・RI・FT・VT・RT |
 | 機器の report の `lat_us` | 反応から強化子の命令が届くまで | 反応から給餌器が ON になるまで (Teensy の中)。FT・VT・RT の強化子は反応によらないので、遅れの値にならない |
