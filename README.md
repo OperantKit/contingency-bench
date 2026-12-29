@@ -80,8 +80,9 @@ Three wires from the Teensy to a logic analyzer:
 | pin 2 | CH1 | Feeder: HIGH while the reinforcer is on |
 | pin 3 | CH2 | Response marker: a 1 ms HIGH pulse at each response |
 | GND | GND | Common ground |
+| pin 5 (optional) | CH4 | [Sync pulses](#sync-pulses): LOW unless they are turned on |
 
-![Teensy 4.1 pins 2, 3 and GND wired to logic analyzer CH1, CH2 and GND](docs/assets/teensy41-wiring.svg)
+![Teensy 4.1 pins 2, 3 and GND wired to logic analyzer CH1, CH2 and GND, and pin 5 to CH4](docs/assets/teensy41-wiring.svg)
 
 With the USB connector to the left, the bottom row of pins is, from the left, GND, 0, 1, 2, 3, ... 12. The Teensy and the analyzer may be connected to different computers; the GND wire then joins the two computers' grounds.
 
@@ -153,6 +154,7 @@ One JSON object per line, in both directions, over USB serial.
 | host → device | `{"cmd":"stop"}` | Stop responding |
 | host → device | `{"cmd":"report"}` | Reply `{"kind":"report","n":<n>,"lat_us":[...]}`: for each reinforcer command, the microseconds from the response it followed to its arrival (up to 2000) |
 | host → device | `{"cmd":"proto","p":"rs","duration":<s>}` | Switch the session lines to the format of the [contingency-rs](https://github.com/OperantKit/contingency-rs) serial backend (below); `D` lines turn the feeder on for `duration` seconds (0.05 until set). `{"cmd":"proto","p":"json"}` switches back |
+| host → device | `{"cmd":"sync_pulse",...}` | Send sync pulses in the next session ([Lines of the sync pulses](#lines-of-the-sync-pulses)). Not related to `sync` |
 
 After `proto rs`, a response is the line `R 0` and the device takes `D <channel> <magnitude>` as a reinforcer command (`sync`, `stop`, `report` and `proto` stay JSON). The report is measured the same way in both formats, so a Python host and a Rust host can be compared on the same board. The `R` line carries no device time.
 
@@ -190,6 +192,21 @@ While a device session runs, the `reinforcer` command and `D` lines are refused 
 | `no_room` | The `outcome` line does not fit in the device's buffer (512 bytes) |
 | `bad_state` | `probe` without a loaded schedule or during a session, `start` without a loaded schedule, or a reinforcer command during a device session |
 
+#### Lines of the sync pulses
+
+`sync_pulse` is sent before the session, whoever decides: before `sync`, or before `start` (before or after `load`). The settings are dropped when the session ends, and by `stop`, so each session with pulses needs the command again; without it the board sends no pulse and none of the lines below.
+
+| Argument | Meaning |
+|---|---|
+| `mode` | `"random"`: intervals drawn from a uniform distribution from 0.1 to 1.9 times `interval`. `"fixed"`: always `interval` |
+| `interval` | Seconds from onset to onset, 0.001 to 1000. The shortest interval (0.1 times `interval` with `"random"`) must be at least two widths |
+| `width` | Seconds each pulse is HIGH, at least 0.001 |
+| `seed` | Whole number from 0 to 4294967295; with `"random"` only. The same seed gives the same intervals, those of `SyncPulses.intervals_us()` in experiment-io |
+
+All of them are required. The answer repeats them with the pin, `{"kind":"sync_pulse_set","mode":"random","interval":5.000000,"width":0.050000,"seed":7,"pin":5}`, or is an `error` with `bad_params`, `missing_seed`, or `bad_state` (during a session, or after `proto rs`, whose format has no line for a pulse).
+
+The first pulse comes one interval after the start. At each onset the board sends `{"kind":"sync_pulse","id":<n>,"ts":<s>,"seq":<n>}`: `id` counts from 1, `ts` is on the same clock as the session's other lines, and `seq` goes on with them. An onset is timed from when the previous one was due, so delays do not add up; after a stall that leaves no room for the next pulse, the interval is counted from the late pulse. A pulse that is HIGH when the session ends keeps its width.
+
 ### Host-side run
 
 `contingency-bench-hil-crf` runs an OperantKit session against the board. By default the host decides which responses are reinforced: the DSL expression is bridged to a contingency-py schedule, a session-runner `SessionRunner` writes the OKL log, and experiment-io `drive` reads responses and sends reinforcer commands over the serial port with the host's monotonic clock. With `--decision device` the Teensy decides instead ([below](#decisions-on-the-device)). Both need the `hil` extra (pyserial and the OperantKit packages).
@@ -220,6 +237,10 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 | `--max-duration` | Give up after this many seconds (default 600) |
 | `--report-timeout` | Wait this many seconds for the device's `report` after the session (default 5) |
 | `--realtime` | Run the host loop on a macOS time-constraint thread (experiment-io `time_constraint`, period = the 1 ms poll interval); the summary's `realtime` says whether it was applied. Not with `--decision device` |
+| `--sync-pulses` | `off` (default), `random` or `fixed`: send [sync pulses](#sync-pulses) during the session |
+| `--sync-interval` | Seconds from one sync pulse to the next, on average with `random` (default 5) |
+| `--sync-width` | Seconds each sync pulse is on (default 0.05) |
+| `--sync-seed` | Seed of the random intervals (default: a new one for each run, kept in the OKL header) |
 
 With `--decision host`, the device is stopped before the session, switched back to the JSON lines (a Rust run leaves it in `proto rs`) and the input buffer cleared; `sync` then starts the simulated subject. Session time is the host clock: each response is stamped when `drive` hands it to the session, and the device's own time is kept as a record. After the session the device is stopped again and its `report` fetched; `drive` closes the port, so it is opened once more for that. The summary JSON holds `finished`, `n_reinforcers`, `n_responses`, `elapsed_s`, `host_minus_device_ms` (receipt time minus the device's `ts` for each response; the two clocks are only joined by `sync`, so this is the transmission delay plus a fixed offset) and the device report under `"device"`, which `contingency-bench-hil-latency --device-report` reads. The command exits with 1 if the session did not reach the reinforcer count, the device did not report, or part of the OKL log could not be written, and with 2 on an error such as a port that cannot be opened. The same run is available as `run_crf` in `contingency_bench.hil_crf`.
 
@@ -242,6 +263,19 @@ With `--decision device` the schedule is sent to the board in a `load` command, 
 VR, RR, VI, RI, VT and RT draw random numbers and need a seed in the expression, because the device has no entropy source; write it as `@algorithm("fleshler-hoffman", seed=7)` on the line before the schedule, as in [Host vs device decisions](#host-vs-device-decisions). A schedule outside the list, a random one without a seed, and `--realtime` together with `--decision device` stop the command with exit code 2 before the port is opened. A schedule that the firmware itself refuses, or a device that does not answer `load` or `start`, also ends with exit code 2. In none of these cases is an OKL log created.
 
 The summary JSON has the same keys as a host run except `realtime`, and adds `decision` (`"device"`), `firmware`, `session_start` (device clock), `seq_gaps`, the number of device lines that did not arrive, `n_errors`, the number of `error` lines the device sent during the session, and `first_error`, the `code` and `msg` of the first one (`null` when there was none); a warning on standard error repeats `seq_gaps` and the errors when there are any, without changing the exit code. An `error` in answer to `start` ends the run with exit code 2 and its `code` and `msg` on standard error. `host_minus_device_ms` has another origin here: for each response, the host time since it sent `start`, minus the device time since `started`. The other exit codes are the same. The same run is available as `run_device` in `contingency_bench.hil_device`.
+
+### Sync pulses
+
+To align a session with devices that record on their own clocks (electrophysiology, photometry, cameras), the board can put one line of pulses on pin 5 that goes to all of them. They are off by default; `--sync-pulses random` turns them on, with either `--decision`:
+
+```bash
+contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
+    --okl run.okl --sync-pulses random
+```
+
+Random intervals tell which pulse is which even when a device missed some or started late; `fixed` is for a device that needs a regular signal. The board decides when to send each pulse. The OKL log then declares the type `sync_pulse` and has one line per pulse with its `id` and its onset on the board's clock (`device_time`); the settings are in the header (`sync_pulse_mode`, `sync_pulse_interval_s`, `sync_pulse_width_s`, `sync_pulse_seed`). Match the pulse times of the other device with `device_time`. With `--decision host` the line's own `timestamp` is when it reached the host.
+
+The output is 3.3 V. Check that the input of each device accepts that. The delay from the time in the log to the edge on the pin, and the jitter of the intervals, have not been measured on the board. If the firmware on the board does not know the command, the run stops with exit code 2.
 
 ### Latency analysis
 

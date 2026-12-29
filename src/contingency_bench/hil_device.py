@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from experiment_io import SyncPulse, SyncPulses
 from experiment_io.device import (
     DECISIONS,
     DEVICE_CLOCK_TYPE,
@@ -159,16 +160,18 @@ def run_device(
     okl_path: Path | None = None,
     max_duration: float = 600.0,
     report_timeout: float = 5.0,
+    sync_pulses: SyncPulses | None = None,
 ) -> DeviceRun:
     """Load ``dsl`` on the device, run until ``reinforcers``, and fetch its report.
 
     Raises :class:`DeviceUnsupportedError` before anything starts when the
-    device cannot decide the schedule. ``log_error`` of the result is not
+    device cannot decide the schedule. With ``sync_pulses`` the device sends
+    sync pulses during the session and each is a line of the log. ``log_error`` of the result is not
     ``None`` when ``okl_path`` lacks lines.
     """
     from experiment_core import ReinforcerEndEvent, ReinforcerStartEvent, ResponseEvent
 
-    from contingency_bench.hil_log import hil_log
+    from contingency_bench.hil_log import hil_log, sync_pulse_codebook, sync_pulse_metadata
 
     if reinforcers < 1:
         raise ValueError("reinforcers must be >= 1")
@@ -188,7 +191,9 @@ def run_device(
                     "decision": "device",
                     "device_firmware": str(firmware),
                     "reinforcer_duration_s": reinforcer_duration,
+                    **sync_pulse_metadata(sync_pulses),
                 },
+                codebook=sync_pulse_codebook(sync_pulses),
             )
 
         def on_event(event: DeviceEvent) -> None:
@@ -201,6 +206,9 @@ def run_device(
             else:
                 log.sink.emit(ReinforcerEndEvent(id=event.index, timestamp=event.ts, operandum=0))
 
+        def on_sync_pulse(pulse: SyncPulse) -> None:
+            log.write_sync_pulse(pulse, pulse.ts if pulse.ts is not None else pulse.device_time)
+
         run = drive_device(
             open_port,
             schedule,
@@ -212,6 +220,8 @@ def run_device(
             max_duration=max_duration,
             report_timeout=report_timeout,
             label=dsl,
+            sync_pulses=sync_pulses,
+            on_sync_pulse=on_sync_pulse,
         )
     return DeviceRun(
         dsl=dsl,

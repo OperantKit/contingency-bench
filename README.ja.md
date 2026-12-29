@@ -80,8 +80,9 @@ Teensy からロジックアナライザへの線は 3 本です。
 | 2 番 | CH1 | 給餌器: 強化子の提示中は HIGH |
 | 3 番 | CH2 | 反応の目印: 反応ごとに 1 ms の HIGH パルス |
 | GND | GND | 共通のグラウンド |
+| 5 番 (任意) | CH4 | [同期パルス](#同期パルス): 入れない限り LOW |
 
-![Teensy 4.1 の 2 番・3 番・GND をロジックアナライザの CH1・CH2・GND につなぐ配線図](docs/assets/teensy41-wiring.svg)
+![Teensy 4.1 の 2 番・3 番・GND をロジックアナライザの CH1・CH2・GND に、5 番を CH4 につなぐ配線図](docs/assets/teensy41-wiring.svg)
 
 USB 端子を左に向けると、下の辺の端子は左から GND、0、1、2、3、…、12 です。Teensy とアナライザは別々のパソコンにつないでもかまいません。その場合、GND の線で 2 台のパソコンのグラウンドがつながります。
 
@@ -153,6 +154,7 @@ USB シリアルの上で、両方向とも 1 行に JSON を 1 つ送ります�
 | ホスト → 機器 | `{"cmd":"stop"}` | 反応を止める |
 | ホスト → 機器 | `{"cmd":"report"}` | `{"kind":"report","n":<n>,"lat_us":[...]}` を返す。強化子の命令ごとに、直前の反応から命令が届くまでのマイクロ秒 (最大 2000 件) |
 | ホスト → 機器 | `{"cmd":"proto","p":"rs","duration":<s>}` | セッションの行を [contingency-rs](https://github.com/OperantKit/contingency-rs) のシリアル接続の形式 (下記) に切り替える。`D` の行で給餌器を `duration` 秒 ON にする (指定するまでは 0.05)。`{"cmd":"proto","p":"json"}` で戻す |
+| ホスト → 機器 | `{"cmd":"sync_pulse",...}` | 次のセッションで同期パルスを出す ([同期パルスの行](#同期パルスの行))。`sync` とは別の命令 |
 
 `proto rs` の後は、反応は `R 0` の行になり、機器は `D <channel> <magnitude>` を強化子の命令として受け取ります (`sync`・`stop`・`report`・`proto` は JSON のまま)。report は両方の形式で同じに測るので、同じ基板で Python のホストと Rust のホストを比べられます。`R` の行は機器の時刻を持ちません。
 
@@ -190,6 +192,21 @@ Teensy が判定するセッション ([機器での判定](#機器での判定)
 | `no_room` | `outcome` の行が機器の領域 (512 バイト) に入らない |
 | `bad_state` | スケジュールが読み込まれていない、またはセッションの間の `probe`、スケジュールが読み込まれていない `start`、機器が判定するセッションの間の強化子の命令 |
 
+#### 同期パルスの行
+
+`sync_pulse` は、どちらが判定するときも、セッションの前に送ります。`sync` の前、または `start` の前です (`load` の前でも後でもよい)。設定はセッションが終わると消え、`stop` でも消えるので、パルスを出すセッションごとに命令が要ります。命令が無ければ、基板はパルスを出さず、下の行も送りません。
+
+| 引数 | 意味 |
+|---|---|
+| `mode` | `"random"`: `interval` の 0.1〜1.9 倍の一様分布から間隔を引く。`"fixed"`: いつも `interval` |
+| `interval` | 立ち上がりから次の立ち上がりまでの秒数。0.001〜1000。最も短い間隔 (`"random"` では `interval` の 0.1 倍) は幅の 2 倍以上でなければならない |
+| `width` | パルスが HIGH の秒数。0.001 以上 |
+| `seed` | 0〜4294967295 の整数。`"random"` のときだけ使う。同じシードなら同じ間隔になり、experiment-io の `SyncPulses.intervals_us()` とも同じ |
+
+どれも必須です。応答は、設定に端子の番号を付けて返す `{"kind":"sync_pulse_set","mode":"random","interval":5.000000,"width":0.050000,"seed":7,"pin":5}` か、`error` です。`error` の code は `bad_params`・`missing_seed`・`bad_state` (セッションの間、またはパルスの行を持たない `proto rs` の後) です。
+
+最初のパルスは、開始から間隔 1 つ分の後に出ます。立ち上がりのたびに、基板は `{"kind":"sync_pulse","id":<n>,"ts":<s>,"seq":<n>}` を送ります。`id` は 1 から数え、`ts` はセッションのほかの行と同じ時計、`seq` もほかの行と続きの番号です。次の立ち上がりは、前のパルスの予定の時刻から数えるので、遅れは積み重なりません。止まっていた時間が長く、次のパルスの余地が無いときは、遅れて出たパルスから数え直します。セッションの終わりに HIGH だったパルスも、幅のとおりに出し終えます。
+
 ### ホスト側の実行
 
 `contingency-bench-hil-crf` は、基板に対して OperantKit のセッションを回します。既定では、どの反応を強化するかをホストが判定します。DSL の式を contingency-py のスケジュールに渡し、session-runner の `SessionRunner` が OKL のログを書き、experiment-io の `drive` がホストの単調増加の時計でシリアルポートから反応を読み、強化子の命令を送ります。`--decision device` を付けると、Teensy が判定します ([下記](#機器での判定))。どちらにも `hil` の追加依存 (pyserial と OperantKit のパッケージ) が要ります。
@@ -220,6 +237,10 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 | `--max-duration` | この秒数で打ち切る (既定 600) |
 | `--report-timeout` | セッションの後、機器の `report` をこの秒数まで待つ (既定 5) |
 | `--realtime` | ホストのループを macOS の時間制約スレッドで回す (experiment-io の `time_constraint`、周期 = 1 ms の poll 間隔)。適用できたかは要約の `realtime` に残る。`--decision device` とは併用できない |
+| `--sync-pulses` | `off` (既定)・`random`・`fixed`。セッションの間、[同期パルス](#同期パルス)を出す |
+| `--sync-interval` | 同期パルスから次のパルスまでの秒数。`random` では平均 (既定 5) |
+| `--sync-width` | 同期パルスが ON の秒数 (既定 0.05) |
+| `--sync-seed` | 乱数の間隔のシード (既定では実行ごとに新しく引き、OKL のヘッダに残す) |
 
 `--decision host` では、セッションの前に機器を止め、JSON の行に戻し (Rust で回すと `proto rs` のまま残ります)、受信の溜まりを捨ててから、`sync` で模擬の被験体を動かし始めます。セッションの時刻はホストの時計です。反応ごとに、`drive` がセッションに渡す瞬間の時刻を付け、機器の時刻は記録として残します。セッションの後、機器をもう一度止めて `report` を受け取ります。`drive` はポートを閉じるので、そのためにもう一度開きます。要約の JSON には `finished`・`n_reinforcers`・`n_responses`・`elapsed_s`・`host_minus_device_ms` (反応ごとの、受け取った時刻 − 機器の `ts`。2 つの時計は `sync` でしかつながっていないので、伝送の遅れに一定のずれが足された値) と、`"device"` の下に機器の report が入り、`contingency-bench-hil-latency --device-report` がそれを読みます。強化子の回数に届かなかったとき、機器が report を返さなかったとき、または OKL のログの一部を書けなかったとき、終了コードは 1 です。ポートを開けないなどの誤りでは 2 です。同じ実行は `contingency_bench.hil_crf` の `run_crf` でも使えます。
 
@@ -242,6 +263,19 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 VR・RR・VI・RI・VT・RT は乱数を使い、機器には乱数の元が無いので、式にシードが要ります。[ホスト判定と機器判定の比較](#ホスト判定と機器判定の比較)の例のように、スケジュールの前の行に `@algorithm("fleshler-hoffman", seed=7)` と書きます。一覧に無いスケジュール、シードの無い乱数のスケジュール、`--realtime` と `--decision device` の併用は、ポートを開く前に終了コード 2 で止まります。ファームウェアがスケジュールを断ったとき、機器が `load` や `start` に答えないときも終了コードは 2 です。どの場合も OKL のログは作られません。
 
 要約の JSON は、ホスト判定の要約から `realtime` を除いた同じキーを持ち、`decision` (`"device"`)・`firmware`・`session_start` (機器の時計)・`seq_gaps` (届かなかった機器の行の数)・`n_errors` (セッション中に機器が送った `error` の行の数)・`first_error` (最初の 1 件の `code` と `msg`。無ければ `null`) が加わります。`seq_gaps` と `n_errors` が 0 でないときは標準エラーにも警告が出ますが、終了コードは変わりません。`start` への返事が `error` なら、標準エラーにその `code` と `msg` を出し、終了コード 2 で終わります。`host_minus_device_ms` は原点が違い、反応ごとの、ホストが `start` を送ってからの時間 − 機器の `started` からの時間です。ほかの終了コードは同じです。同じ実行は `contingency_bench.hil_device` の `run_device` でも使えます。
+
+### 同期パルス
+
+自分の時計で記録する装置 (電気生理・フォトメトリ・カメラなど) とセッションの時刻を合わせるために、基板は、その全部へ配る 1 本のパルスの列を 5 番の端子に出せます。既定では切です。`--sync-pulses random` で入り、どちらの `--decision` でも使えます。
+
+```bash
+contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
+    --okl run.okl --sync-pulses random
+```
+
+間隔が乱数なので、装置が一部を取り逃しても、途中から記録を始めても、どのパルスかが分かります。`fixed` は、規則的な信号が要る装置のための物です。パルスを出す時点は基板が決めます。OKL のログは `sync_pulse` の種類を宣言し、パルスごとに 1 行、`id` と、基板の時計での立ち上がりの時刻 (`device_time`) を持ちます。設定はヘッダに入ります (`sync_pulse_mode`・`sync_pulse_interval_s`・`sync_pulse_width_s`・`sync_pulse_seed`)。ほかの装置が記録したパルスの時刻は `device_time` と対応づけてください。`--decision host` では、行の `timestamp` はホストに届いた時刻です。
+
+出力は 3.3 V です。つなぐ装置の入力がそれを受けられるかを、装置ごとに確かめてください。ログの時刻から端子の立ち上がりまでの遅れと、間隔の揺らぎは、基板ではまだ測っていません。基板のファームウェアがこの命令を知らなければ、実行は終了コード 2 で止まります。
 
 ### 遅れの解析
 

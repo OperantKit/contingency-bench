@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 580" width="760" height="580" font-family="Helvetica, Arial, sans-serif">
-  <title>Teensy 4.1 to logic analyzer: three wires</title>
-  <rect width="760" height="580" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 603" width="760" height="603" font-family="Helvetica, Arial, sans-serif">
+  <title>Teensy 4.1 to logic analyzer: three wires, and a fourth for sync pulses</title>
+  <rect width="760" height="603" fill="#ffffff"/>
 
   <!-- Teensy 4.1, USB connector to the left; only the bottom edge pins are drawn -->
   <text x="40" y="34" font-size="20" font-weight="bold" fill="#111">Teensy 4.1 (USB connector to the left)</text>
@@ -33,7 +33,7 @@
     <text x="190" y="143" font-weight="bold">2</text>
     <text x="230" y="143" font-weight="bold">3</text>
     <text x="270" y="143">4</text>
-    <text x="310" y="143">5</text>
+    <text x="310" y="143" font-weight="bold">5</text>
     <text x="350" y="143">6</text>
     <text x="390" y="143">7</text>
     <text x="430" y="143">8</text>
@@ -47,6 +47,7 @@
   <g fill="none" stroke-width="4" stroke-linejoin="round">
     <polyline points="190,160 190,250 290,250 290,388" stroke="#d32f2f"/>
     <polyline points="230,160 230,280 340,280 340,388" stroke="#1565c0"/>
+    <polyline points="310,160 310,220 440,220 440,388" stroke="#ef6c00" stroke-dasharray="10 5"/>
     <polyline points="70,160 70,310 690,310 690,388" stroke="#111111"/>
   </g>
 
@@ -84,5 +85,7 @@
     <text x="90" y="533">pin 3 (response marker, 1 ms pulse) → CH2</text>
     <line x1="40" y1="551" x2="80" y2="551" stroke="#111111" stroke-width="4"/>
     <text x="90" y="556">GND → GND</text>
+    <line x1="40" y1="574" x2="80" y2="574" stroke="#ef6c00" stroke-width="4" stroke-dasharray="10 5"/>
+    <text x="90" y="579">pin 5 (sync pulses, only when they are on) → CH4</text>
   </g>
 </svg>

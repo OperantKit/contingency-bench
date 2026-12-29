@@ -28,6 +28,9 @@ The OKL log is written by a thread of its own (``contingency_bench.hil_log``),
 so a slow disk is not part of the measured latencies. Lines that could not be
 written are reported under ``"log_error"``; the measurement is kept.
 
+With ``sync_pulses`` (``--sync-pulses``) the board also sends sync pulses for
+other recording devices, and each is a ``sync_pulse`` line of the log.
+
 Requires the ``hil`` extra (pyserial and the OperantKit packages).
 """
 
@@ -41,7 +44,10 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from experiment_io import SyncPulse, SyncPulses
 
 DEFAULT_BAUD = 115200
 DEFAULT_REINFORCER_S = 0.05
@@ -162,21 +168,24 @@ def run_crf(
     max_duration: float = DEFAULT_MAX_DURATION_S,
     report_timeout: float = DEFAULT_REPORT_TIMEOUT_S,
     realtime: bool = False,
+    sync_pulses: SyncPulses | None = None,
 ) -> HilRun:
     """Run a session on the device behind ``open_port`` until ``reinforcers``.
 
     ``open_port`` is called twice: once for the session (``drive`` closes it)
     and once to stop the device and fetch its report. ``realtime`` runs
     ``drive`` on a time-constraint thread with period ``poll_interval``.
+    With ``sync_pulses`` the device sends sync pulses during the session.
     ``log_error`` of the result is not ``None`` when ``okl_path`` lacks lines.
     """
     from experiment_core import ReinforcementCountExit
     from experiment_io import drive
+    from experiment_io.device import configure_sync_pulses
     from experiment_io.hw.backends.serial import SerialOperandum, SerialReinforcer
     from experiment_io.hw.protocols import ResponseSample
     from session_runner import SessionConfig, SessionRunner, tee
 
-    from contingency_bench.hil_log import hil_log
+    from contingency_bench.hil_log import hil_log, sync_pulse_codebook, sync_pulse_metadata
 
     if reinforcers < 1:
         raise ValueError("reinforcers must be >= 1")
@@ -187,6 +196,7 @@ def run_crf(
         "backend": "serial",
         "decision": "host",
         "reinforcer_duration_s": reinforcer_duration,
+        **sync_pulse_metadata(sync_pulses),
     }
 
     with hil_log(okl_path) as log:
@@ -200,6 +210,7 @@ def run_crf(
                 clock_type=_clock_type(clock),
                 session_start=clock(),
                 metadata=metadata,
+                codebook=sync_pulse_codebook(sync_pulses),
             )
             sinks.append(log.sink)
         runner = SessionRunner(
@@ -221,11 +232,16 @@ def run_crf(
         reset = getattr(port, "reset_input_buffer", None)
         if callable(reset):
             reset()
+        if sync_pulses is not None:
+            configure_sync_pulses(port, sync_pulses, clock=clock)
 
         lags_ms: list[float] = []
 
         def record(sample: ResponseSample, session_time: float) -> None:
             lags_ms.append(round((session_time - sample.timestamp) * 1e3, 3))
+
+        def record_sync_pulse(pulse: SyncPulse) -> None:
+            log.write_sync_pulse(pulse, clock())
 
         t0 = clock()
         runner.start(start_time=t0)
@@ -234,7 +250,7 @@ def run_crf(
         def run_drive() -> None:
             drive(
                 runner,
-                operanda=[SerialOperandum(port, 0)],
+                operanda=[SerialOperandum(port, 0, on_sync_pulse=record_sync_pulse)],
                 reinforcers=[SerialReinforcer(port, 0)],
                 clock=clock,
                 reinforcer_duration=reinforcer_duration,
@@ -336,12 +352,54 @@ def _build_parser() -> argparse.ArgumentParser:
         default="host",
         help=_decision_help(),
     )
+    parser.add_argument(
+        "--sync-pulses",
+        choices=("off", "random", "fixed"),
+        default="off",
+        help="Send sync pulses for other recording devices on pin 5 during the session, at "
+        "random or fixed intervals, and record them in the OKL log (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--sync-interval",
+        type=float,
+        help="Seconds from one sync pulse to the next, on average if random (default: 5).",
+    )
+    parser.add_argument(
+        "--sync-width", type=float, help="Seconds each sync pulse is on (default: 0.05)."
+    )
+    parser.add_argument(
+        "--sync-seed",
+        type=int,
+        help="Seed of the random intervals (default: a new one for each run, kept in the log).",
+    )
     return parser
+
+
+def _sync_pulses(args: argparse.Namespace) -> SyncPulses | None:
+    """The pulses the options ask for; raises ``ValueError`` if they cannot be sent."""
+    if args.sync_pulses == "off":
+        return None
+    from experiment_io import SyncPulses
+
+    given = {
+        "interval": args.sync_interval,
+        "width": args.sync_width,
+        "seed": args.sync_seed,
+    }
+    return SyncPulses(
+        mode=args.sync_pulses, **{k: v for k, v in given.items() if v is not None}
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI: run the session, write the summary JSON; exit 1 if it did not finish."""
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    settings = (args.sync_interval, args.sync_width, args.sync_seed)
+    if args.sync_pulses == "off" and any(value is not None for value in settings):
+        parser.error(
+            "--sync-interval, --sync-width and --sync-seed need --sync-pulses random or fixed"
+        )
 
     if args.decision == "device":
         return _main_device(args)
@@ -357,6 +415,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_duration=args.max_duration,
             report_timeout=args.report_timeout,
             realtime=args.realtime,
+            sync_pulses=_sync_pulses(args),
         )
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -399,6 +458,7 @@ def _main_device(args: argparse.Namespace) -> int:
             okl_path=args.okl,
             max_duration=args.max_duration,
             report_timeout=args.report_timeout,
+            sync_pulses=_sync_pulses(args),
         )
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
