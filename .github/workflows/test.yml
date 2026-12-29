@@ -124,7 +124,8 @@ jobs:
         with:
           workspaces: firmware/teensy41/rust
 
-      # There is no Cargo.lock: contingency-rs is taken from its main branch.
+      # contingency-rs is taken at the commit in Cargo.toml. There is no
+      # Cargo.lock, so the other crates are the newest compatible ones.
       - name: cargo test
         run: cargo test
 
