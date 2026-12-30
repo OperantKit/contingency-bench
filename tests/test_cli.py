@@ -45,9 +45,9 @@ def test_docstring_example_model_is_an_anthropic_id() -> None:
         assert _ANTHROPIC_ID.match(model), model
 
 
-def test_readme_cli_examples_use_anthropic_ids() -> None:
+def test_documented_cli_examples_use_anthropic_ids() -> None:
     root = Path(__file__).resolve().parent.parent
-    for name in ("README.md", "README.ja.md"):
+    for name in ("README.md", "README.ja.md", "docs/en/benchmark.md", "docs/ja/benchmark.md"):
         text = (root / name).read_text(encoding="utf-8")
         for model in re.findall(r"--model\s+(\S+)", text):
             assert _ANTHROPIC_ID.match(model), f"{name}: {model}"

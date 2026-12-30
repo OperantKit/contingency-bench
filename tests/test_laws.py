@@ -220,11 +220,11 @@ def test_command_line_rejects_incomplete_or_conflicting_options(argv: list[str])
         main(argv)
 
 
-def test_both_readmes_show_the_table_that_the_command_prints(
+def test_both_pages_show_the_table_that_the_command_prints(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert main(["--table"]) == 0
     table = capsys.readouterr().out.strip()
     root = Path(__file__).resolve().parent.parent
-    for name in ("README.md", "README.ja.md"):
+    for name in ("docs/en/laws.md", "docs/ja/laws.md"):
         assert table in (root / name).read_text(encoding="utf-8"), name

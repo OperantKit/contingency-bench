@@ -1,7 +1,7 @@
-"""The "Host-side run" section of both READMEs against ``contingency-bench-hil-crf``.
+"""The "Host-side run" section of docs/*/hil-sessions.md against ``contingency-bench-hil-crf``.
 
 The options come from the argparse parser and the schedules from
-``SUPPORTED_ON_DEVICE``, so a README that falls behind either fails here. The
+``SUPPORTED_ON_DEVICE``, so a page that falls behind either fails here. The
 option test builds the parser only and needs no hil extra.
 """
 
@@ -16,11 +16,11 @@ from contingency_bench.hil_crf import _build_parser
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# README -> (heading of the section, header cell of its option table, label of
+# page -> (heading of the section, header cell of its option table, label of
 # the schedules row of its host/device table)
 LAYOUT = {
-    "README.md": ("### Host-side run", "Option", "Schedules"),
-    "README.ja.md": ("### ホスト側の実行", "オプション", "スケジュール"),
+    "docs/en/hil-sessions.md": ("## Host-side run", "Option", "Schedules"),
+    "docs/ja/hil-sessions.md": ("## ホスト側の実行", "オプション", "スケジュール"),
 }
 _FENCE = re.compile(r"^```.*?^```[^\n]*\n", re.DOTALL | re.MULTILINE)
 _OPTION = re.compile(r"`(--[a-z][a-z-]*)`")

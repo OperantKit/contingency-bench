@@ -29,7 +29,7 @@ intervals are wide and unstable.
 
 This module is inlined here from the v0 ``session_analyzer.analytics.matching``
 module so that ``contingency-bench`` does not require ``session_analyzer`` as a
-runtime dependency. See README "Local dependency notes" for the swap-in path.
+runtime dependency.
 
 References
 ----------

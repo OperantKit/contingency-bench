@@ -7,8 +7,7 @@ biological subjects on concurrent VI schedules.
 
 This module is inlined here (rather than imported from a sibling package)
 so that ``contingency-bench`` has zero hard runtime dependencies on other
-in-monorepo packages — see README "Local dependency notes" for the swap-in
-path once upstream modules are published.
+OperantKit packages.
 
 References
 ----------

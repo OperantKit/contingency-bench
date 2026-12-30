@@ -27,7 +27,10 @@ CLI: `contingency-bench --mock --steps 50`. Live runs use `APILLMClient`, which 
 
 ## Docs
 
-- [README](https://github.com/OperantKit/contingency-bench/blob/main/README.md): scope, example, why not to hand-roll the benchmark, references
+- [README](https://github.com/OperantKit/contingency-bench/blob/main/README.md): what it measures, example, limits
+- [LLM choice benchmark](https://github.com/OperantKit/contingency-bench/blob/main/docs/en/benchmark.md): conditions, prompt, fits, API names
+- [Law suite](https://github.com/OperantKit/contingency-bench/blob/main/docs/en/laws.md) and [respondent law suite](https://github.com/OperantKit/contingency-bench/blob/main/docs/en/respondent-laws.md)
+- [Fake chamber](https://github.com/OperantKit/contingency-bench/blob/main/docs/en/teensy-firmware.md), [serial protocol](https://github.com/OperantKit/contingency-bench/blob/main/docs/en/serial-protocol.md), [HIL sessions](https://github.com/OperantKit/contingency-bench/blob/main/docs/en/hil-sessions.md), [latency analysis](https://github.com/OperantKit/contingency-bench/blob/main/docs/en/latency.md)
 - [AGENTS.md](https://github.com/OperantKit/contingency-bench/blob/main/AGENTS.md): when to use this package and what not to do
 
 ## Related packages
