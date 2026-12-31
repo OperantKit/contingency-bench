@@ -91,6 +91,8 @@ class BenchmarkResult:
 
     The intervals and equivalence tests are ``None`` when the fit has fewer
     than three usable conditions or no spread in the reinforcement ratios.
+    Without two usable conditions or without that spread, no line can be fitted
+    and the estimates themselves, including ``estimated_beta``, are NaN.
     Intervals of the bias are in natural-log units, like ``bias``.
 
     With ``replications`` > 1, the ``replicated_*`` fields summarize all runs and
@@ -217,8 +219,10 @@ def estimate_beta_from_sensitivity(
 
     Sweeps a 20-point grid of ``beta`` values, runs each through the same VI
     grid, fits a GML, and returns the ``beta`` whose fitted sensitivity is
-    closest to ``target_a``.
+    closest to ``target_a``. Returns NaN if ``target_a`` is NaN.
     """
+    if math.isnan(target_a):
+        return math.nan
     beta_candidates = np.linspace(0.01, 1.0, 20)
     best_beta = 0.1
     min_diff = float("inf")

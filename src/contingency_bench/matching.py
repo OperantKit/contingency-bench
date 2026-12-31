@@ -128,6 +128,9 @@ class MatchingIntervals:
         return _tost(self.bias, self.bias_stderr, self.df, bounds, alpha)
 
 
+_NO_FIT = MatchingParameters(sensitivity=math.nan, bias=math.nan, r_squared=math.nan)
+
+
 def generalized_matching_law(
     log_reinforcement_ratio: NDArray[np.float64] | float,
     a: float,
@@ -153,8 +156,9 @@ def estimate_matching_parameters(
     Returns
     -------
     MatchingParameters
-        Fitted parameters. Returns zeros if fewer than two valid data points
-        survive the positive-ratio filter required for the log transform.
+        Fitted parameters. All three are NaN when no line can be fitted: fewer
+        than two pairs have both ratios positive, or the reinforcement ratio is
+        the same in all of them.
     """
     valid_indices = [
         i
@@ -163,10 +167,13 @@ def estimate_matching_parameters(
     ]
 
     if len(valid_indices) < 2:
-        return MatchingParameters(sensitivity=0.0, bias=0.0, r_squared=0.0)
+        return _NO_FIT
 
     y = np.log(np.asarray([responses_ratios[i] for i in valid_indices], dtype=np.float64))
     x = np.log(np.asarray([reinforcement_ratios[i] for i in valid_indices], dtype=np.float64))
+
+    if float(np.ptp(x)) <= _MIN_LOG_RATIO_SPREAD:
+        return _NO_FIT
 
     popt, _pcov = curve_fit(generalized_matching_law, x, y, p0=[1.0, 0.0])
     a, log_b = float(popt[0]), float(popt[1])

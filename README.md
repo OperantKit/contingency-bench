@@ -76,7 +76,7 @@ In the apparatus bench, [contingency-py](https://github.com/OperantKit/contingen
 
 - The language model bench runs in trials, not in seconds. "VI" here is a fixed probability per trial that a reinforcer is set up, and there is no changeover delay.
 - When an API call fails, or the answer is not one of the two buttons, the trial is answered at random. The result does not say how many trials that was.
-- A sensitivity of 0 does not have to mean that reinforcement was ignored. When only one button is chosen in most conditions, too few points are left to fit, and the result is 0.
+- When only one button is chosen in most conditions, too few points are left to fit. The sensitivity is then `nan`, which means that it could not be estimated.
 - Claude models are built in. For another model, write a subclass of `BaseLLMClient`.
 - The apparatus bench has one lever and one feeder.
 

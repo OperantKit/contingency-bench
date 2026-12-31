@@ -11,7 +11,6 @@ from hypothesis import strategies as st
 
 from contingency_bench.matching import (
     MatchingIntervals,
-    MatchingParameters,
     estimate_matching_intervals,
     estimate_matching_parameters,
     generalized_matching_law,
@@ -40,12 +39,28 @@ def test_estimate_matching_parameters_recovers_true_params() -> None:
     assert params.r_squared == pytest.approx(1.0, abs=1e-6)
 
 
-def test_estimate_handles_insufficient_data() -> None:
-    params = estimate_matching_parameters([], [])
-    assert params == MatchingParameters(sensitivity=0.0, bias=0.0, r_squared=0.0)
+@pytest.mark.parametrize(
+    ("responses", "reinforcements"),
+    [
+        ([], []),
+        ([1.0], [1.0]),
+        ([0.0, 2.0], [0.5, 2.0]),  # one usable pair
+        ([1.0, 3.0, 9.0], [2.0, 2.0, 2.0]),  # reinforcement ratio does not vary
+        ([1.0, 3.0, 9.0], [0.3, 0.1 * 3, 0.3]),  # varies by rounding error only
+    ],
+)
+def test_estimates_are_nan_when_no_line_can_be_fitted(
+    responses: list[float], reinforcements: list[float]
+) -> None:
+    params = estimate_matching_parameters(responses, reinforcements)
+    assert math.isnan(params.sensitivity)
+    assert math.isnan(params.bias)
+    assert math.isnan(params.r_squared)
 
-    params = estimate_matching_parameters([1.0], [1.0])
-    assert params == MatchingParameters(sensitivity=0.0, bias=0.0, r_squared=0.0)
+
+def test_no_preference_at_all_is_a_sensitivity_of_zero() -> None:
+    params = estimate_matching_parameters([1.0, 1.0, 1.0], [0.25, 1.0, 4.0])
+    assert params.sensitivity == pytest.approx(0.0, abs=1e-9)
 
 
 def test_estimate_filters_nonpositive_ratios() -> None:
