@@ -82,6 +82,7 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 
 ## さらに詳しく
 
+- [データを見て次の条件を選ぶ](docs/ja/adaptive-conditions.md)
 - [レスポンデントの法則スイート: Rescorla–Wagner モデルが予測するもの](docs/ja/respondent-laws.md)
 - [インターバル記録法の誤差](docs/ja/interval-recording-error.md)
 - [基板とのシリアルの取り決め](docs/ja/serial-protocol.md)

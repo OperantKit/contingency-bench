@@ -82,6 +82,7 @@ In the apparatus bench, [contingency-py](https://github.com/OperantKit/contingen
 
 ## More
 
+- [Choosing the next condition from the data](docs/en/adaptive-conditions.md)
 - [Respondent law suite: what the Rescorla–Wagner model predicts](docs/en/respondent-laws.md)
 - [Error of interval recording methods](docs/en/interval-recording-error.md)
 - [Serial protocol of the board](docs/en/serial-protocol.md)
