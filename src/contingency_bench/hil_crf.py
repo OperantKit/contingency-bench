@@ -1,6 +1,6 @@
 """Host side of a hardware-in-the-loop run against the Teensy 4.1 fake chamber.
 
-The session uses the same OperantKit parts as ``operant run``: a
+The session uses the same OperantKit parts as ``operantkit-py run``: a
 contingency-dsl expression bridged to a contingency-py schedule, a
 session-runner ``SessionRunner`` writing an OKL log through session-recorder,
 and experiment-io ``drive`` with the serial backend on a real port and the
@@ -16,7 +16,7 @@ After the session the device is stopped and its ``report`` (the latency from
 each response to the arrival of its reinforcer command, measured inside the
 Teensy) is fetched. ``drive`` closes the port when it returns, so the port is
 opened again for that. The summary JSON holds the report under ``"device"``,
-which is what ``contingency-bench-hil-latency --device-report`` reads.
+which is what ``operantkit-bench-hil-latency --device-report`` reads.
 
 With ``realtime=True`` (``--realtime``), ``drive`` runs inside
 ``experiment_io.realtime.time_constraint(poll_interval)``: on macOS the host
@@ -310,7 +310,7 @@ def _decision_help() -> str:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="contingency-bench-hil-crf",
+        prog="operantkit-bench-hil-crf",
         description="Run an OperantKit session against the Teensy fake chamber over serial.",
     )
     parser.add_argument("--port", required=True, help="Serial port, e.g. /dev/cu.usbmodem…")

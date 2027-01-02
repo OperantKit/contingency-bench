@@ -1,4 +1,4 @@
-"""Sync pulses in a run with ``contingency-bench-hil-crf``: from the options to the OKL log.
+"""Sync pulses in a run with ``operantkit-bench-hil-crf``: from the options to the OKL log.
 
 The runs go against the firmware built for the host, in real time.
 """

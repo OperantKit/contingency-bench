@@ -4,7 +4,7 @@
 
 ## Host-side run
 
-`contingency-bench-hil-crf` runs an OperantKit session against the board. By default the host decides which responses are reinforced: the DSL expression is bridged to a contingency-py schedule, a session-runner `SessionRunner` writes the OKL log, and experiment-io `drive` reads responses and sends reinforcer commands over the serial port with the host's monotonic clock. With `--decision device` the Teensy decides instead ([below](#decisions-on-the-device)). Both need the `hil` extra (pyserial and the OperantKit packages).
+`operantkit-bench-hil-crf` runs an OperantKit session against the board. By default the host decides which responses are reinforced: the DSL expression is bridged to a contingency-py schedule, a session-runner `SessionRunner` writes the OKL log, and experiment-io `drive` reads responses and sends reinforcer commands over the serial port with the host's monotonic clock. With `--decision device` the Teensy decides instead ([below](#decisions-on-the-device)). Both need the `hil` extra (pyserial and the OperantKit packages).
 
 Install contingency-bench from GitHub with the extra; pip takes pyserial and the OperantKit packages from PyPI:
 
@@ -16,7 +16,7 @@ pip check
 `pip check` prints `No broken requirements found.` Then run a session:
 
 ```bash
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
     --duration 0.05 --okl run.okl --summary host.json
 ```
 
@@ -37,7 +37,7 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 | `--sync-width` | Seconds each sync pulse is on (default 0.05) |
 | `--sync-seed` | Seed of the random intervals (default: a new one for each run, kept in the OKL header) |
 
-With `--decision host`, the device is stopped before the session, switched back to the JSON lines (a Rust run leaves it in `proto rs`) and the input buffer cleared; `sync` then starts the simulated subject. Session time is the host clock: each response is stamped when `drive` hands it to the session, and the device's own time is kept as a record. After the session the device is stopped again and its `report` fetched; `drive` closes the port, so it is opened once more for that. The summary JSON holds `finished`, `n_reinforcers`, `n_responses`, `elapsed_s`, `host_minus_device_ms` (receipt time minus the device's `ts` for each response; the two clocks are only joined by `sync`, so this is the transmission delay plus a fixed offset) and the device report under `"device"`, which `contingency-bench-hil-latency --device-report` reads. The command exits with 1 if the session did not reach the reinforcer count, the device did not report, or part of the OKL log could not be written, and with 2 on an error such as a port that cannot be opened. The same run is available as `run_crf` in `contingency_bench.hil_crf`.
+With `--decision host`, the device is stopped before the session, switched back to the JSON lines (a Rust run leaves it in `proto rs`) and the input buffer cleared; `sync` then starts the simulated subject. Session time is the host clock: each response is stamped when `drive` hands it to the session, and the device's own time is kept as a record. After the session the device is stopped again and its `report` fetched; `drive` closes the port, so it is opened once more for that. The summary JSON holds `finished`, `n_reinforcers`, `n_responses`, `elapsed_s`, `host_minus_device_ms` (receipt time minus the device's `ts` for each response; the two clocks are only joined by `sync`, so this is the transmission delay plus a fixed offset) and the device report under `"device"`, which `operantkit-bench-hil-latency --device-report` reads. The command exits with 1 if the session did not reach the reinforcer count, the device did not report, or part of the OKL log could not be written, and with 2 on an error such as a port that cannot be opened. The same run is available as `run_crf` in `contingency_bench.hil_crf`.
 
 With either decision, another thread writes the OKL log, so the time a busy disk takes is not part of the measured latencies. If the log cannot be written, standard error says so at once, the session goes on, and the lines are kept in memory and written as soon as that is possible. At the end the command tries for 5 more seconds; if lines are still missing, `log_error` in the summary says how many (`null` when the log is complete), and the measurement itself is kept. If the process is killed, the lines that were not written yet are lost.
 
@@ -64,7 +64,7 @@ The summary JSON has the same keys as a host run except `realtime`, and adds `de
 To align a session with devices that record on their own clocks (electrophysiology, photometry, cameras), the board can put one line of pulses on pin 5 that goes to all of them. They are off by default; `--sync-pulses random` turns them on, with either `--decision`:
 
 ```bash
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
     --okl run.okl --sync-pulses random
 ```
 
@@ -74,16 +74,16 @@ The output is 3.3 V. Check that the input of each device accepts that. The delay
 
 ## Host vs device decisions
 
-`contingency-bench-hil-diff` compares two OKL logs of the same expression, one run with `contingency-bench-hil-crf --decision host` and one with `--decision device`. The simulated subject responds on a fixed period but not while the feeder is on, so both runs see the same response sequence as long as no feeder operation overlaps a scheduled response. The command checks response by response whether the host (contingency-py) and the device (contingency-rs) reinforced the same responses.
+`operantkit-bench-hil-diff` compares two OKL logs of the same expression, one run with `operantkit-bench-hil-crf --decision host` and one with `--decision device`. The simulated subject responds on a fixed period but not while the feeder is on, so both runs see the same response sequence as long as no feeder operation overlaps a scheduled response. The command checks response by response whether the host (contingency-py) and the device (contingency-rs) reinforced the same responses.
 
 ```bash
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --decision host \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --decision host \
     --dsl '@algorithm("fleshler-hoffman", seed=7)
 VI 30s' --reinforcers 10 --okl host.okl --summary host.json
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --decision device \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --decision device \
     --dsl '@algorithm("fleshler-hoffman", seed=7)
 VI 30s' --reinforcers 10 --okl device.okl --summary device.json
-contingency-bench-hil-diff host.okl device.okl --host-summary host.json
+operantkit-bench-hil-diff host.okl device.okl --host-summary host.json
 ```
 
 | Row | Meaning |

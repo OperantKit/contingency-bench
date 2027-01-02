@@ -1,4 +1,4 @@
-"""The "Host-side run" section of docs/*/hil-sessions.md against ``contingency-bench-hil-crf``.
+"""The "Host-side run" section of docs/*/hil-sessions.md against ``operantkit-bench-hil-crf``.
 
 The options come from the argparse parser and the schedules from
 ``SUPPORTED_ON_DEVICE``, so a page that falls behind either fails here. The

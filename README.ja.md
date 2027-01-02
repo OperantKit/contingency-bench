@@ -44,7 +44,7 @@ print("bias", round(r.bias, 2))
 手順が分かったら、本物のモデルを。`anthropic` を入れ、`ANTHROPIC_API_KEY` を設定します。
 
 ```bash
-contingency-bench --model claude-haiku-4-5-20251001 --steps 50
+operantkit-bench --model claude-haiku-4-5-20251001 --steps 50
 ```
 
 [条件・プロンプト・当てはめ →](docs/ja/benchmark.md)
@@ -54,7 +54,7 @@ contingency-bench --model claude-haiku-4-5-20251001 --steps 50
 反応してから強化子が出るまでの時間は、装置・通信・プログラムで決まります。実験で頼る前に、測っておけます。
 
 ```bash
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
     --okl run.okl --summary host.json
 ```
 

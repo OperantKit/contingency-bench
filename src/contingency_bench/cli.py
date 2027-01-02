@@ -1,4 +1,4 @@
-"""Command-line entry point for ``contingency-bench``."""
+"""Command-line entry point for ``operantkit-bench``."""
 
 from __future__ import annotations
 
@@ -190,7 +190,7 @@ def _print_summary(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="contingency-bench",
+        prog="operantkit-bench",
         description="LLM behavioral-characteristics benchmark on concurrent VI-VI sessions.",
     )
     parser.add_argument(

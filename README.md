@@ -44,7 +44,7 @@ A sensitivity of 1 means that choices follow the ratio of reinforcers. The small
 Once the procedure is clear, bring a real model. Install `anthropic` and set `ANTHROPIC_API_KEY`.
 
 ```bash
-contingency-bench --model claude-haiku-4-5-20251001 --steps 50
+operantkit-bench --model claude-haiku-4-5-20251001 --steps 50
 ```
 
 [Conditions, prompt, and fits →](docs/en/benchmark.md)
@@ -54,7 +54,7 @@ contingency-bench --model claude-haiku-4-5-20251001 --steps 50
 The time from a response to its reinforcer depends on the device, the connection, and the program. You can measure it before an experiment relies on it.
 
 ```bash
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
     --okl run.okl --summary host.json
 ```
 

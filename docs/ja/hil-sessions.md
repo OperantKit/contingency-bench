@@ -4,7 +4,7 @@
 
 ## ホスト側の実行
 
-`contingency-bench-hil-crf` は、基板に対して OperantKit のセッションを回します。既定では、どの反応を強化するかをホストが判定します。DSL の式を contingency-py のスケジュールに渡し、session-runner の `SessionRunner` が OKL のログを書き、experiment-io の `drive` がホストの単調増加の時計でシリアルポートから反応を読み、強化子の命令を送ります。`--decision device` を付けると、Teensy が判定します ([下記](#機器での判定))。どちらにも `hil` の追加依存 (pyserial と OperantKit のパッケージ) が要ります。
+`operantkit-bench-hil-crf` は、基板に対して OperantKit のセッションを回します。既定では、どの反応を強化するかをホストが判定します。DSL の式を contingency-py のスケジュールに渡し、session-runner の `SessionRunner` が OKL のログを書き、experiment-io の `drive` がホストの単調増加の時計でシリアルポートから反応を読み、強化子の命令を送ります。`--decision device` を付けると、Teensy が判定します ([下記](#機器での判定))。どちらにも `hil` の追加依存 (pyserial と OperantKit のパッケージ) が要ります。
 
 追加依存を付けて contingency-bench を GitHub から入れます。pyserial と OperantKit のパッケージは pip が PyPI から入れます。
 
@@ -16,7 +16,7 @@ pip check
 `pip check` は `No broken requirements found.` と出します。続けてセッションを実行します。
 
 ```bash
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
     --duration 0.05 --okl run.okl --summary host.json
 ```
 
@@ -37,7 +37,7 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 | `--sync-width` | 同期パルスが ON の秒数 (既定 0.05) |
 | `--sync-seed` | 乱数の間隔のシード (既定では実行ごとに新しく引き、OKL のヘッダに残す) |
 
-`--decision host` では、セッションの前に機器を止め、JSON の行に戻し (Rust で回すと `proto rs` のまま残ります)、受信の溜まりを捨ててから、`sync` で模擬の被験体を動かし始めます。セッションの時刻はホストの時計です。反応ごとに、`drive` がセッションに渡す瞬間の時刻を付け、機器の時刻は記録として残します。セッションの後、機器をもう一度止めて `report` を受け取ります。`drive` はポートを閉じるので、そのためにもう一度開きます。要約の JSON には `finished`・`n_reinforcers`・`n_responses`・`elapsed_s`・`host_minus_device_ms` (反応ごとの、受け取った時刻 − 機器の `ts`。2 つの時計は `sync` でしかつながっていないので、伝送の遅れに一定のずれが足された値) と、`"device"` の下に機器の report が入り、`contingency-bench-hil-latency --device-report` がそれを読みます。強化子の回数に届かなかったとき、機器が report を返さなかったとき、または OKL のログの一部を書けなかったとき、終了コードは 1 です。ポートを開けないなどの誤りでは 2 です。同じ実行は `contingency_bench.hil_crf` の `run_crf` でも使えます。
+`--decision host` では、セッションの前に機器を止め、JSON の行に戻し (Rust で回すと `proto rs` のまま残ります)、受信の溜まりを捨ててから、`sync` で模擬の被験体を動かし始めます。セッションの時刻はホストの時計です。反応ごとに、`drive` がセッションに渡す瞬間の時刻を付け、機器の時刻は記録として残します。セッションの後、機器をもう一度止めて `report` を受け取ります。`drive` はポートを閉じるので、そのためにもう一度開きます。要約の JSON には `finished`・`n_reinforcers`・`n_responses`・`elapsed_s`・`host_minus_device_ms` (反応ごとの、受け取った時刻 − 機器の `ts`。2 つの時計は `sync` でしかつながっていないので、伝送の遅れに一定のずれが足された値) と、`"device"` の下に機器の report が入り、`operantkit-bench-hil-latency --device-report` がそれを読みます。強化子の回数に届かなかったとき、機器が report を返さなかったとき、または OKL のログの一部を書けなかったとき、終了コードは 1 です。ポートを開けないなどの誤りでは 2 です。同じ実行は `contingency_bench.hil_crf` の `run_crf` でも使えます。
 
 どちらの判定でも、OKL のログは別のスレッドが書くので、ディスクが混んでいても、その待ち時間は測る遅れに入りません。ログを書けなくなると、すぐ標準エラーに知らせてセッションは続け、行をメモリに残して、書けるようになりしだい書きます。終わりにはさらに 5 秒試し、それでも書けない行が残れば、要約の `log_error` にその行数が入ります (全部書けたときは `null`)。測った値はそのまま残ります。プロセスが強制終了されたときは、まだ書いていない行が失われます。
 
@@ -64,7 +64,7 @@ VR・RR・VI・RI・VT・RT は乱数を使い、機器には乱数の元が無�
 自分の時計で記録する装置 (電気生理・フォトメトリ・カメラなど) とセッションの時刻を合わせるために、基板は、その全部へ配る 1 本のパルスの列を 5 番の端子に出せます。既定では切です。`--sync-pulses random` で入り、どちらの `--decision` でも使えます。
 
 ```bash
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 200 \
     --okl run.okl --sync-pulses random
 ```
 
@@ -74,16 +74,16 @@ contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --dsl CRF --reinforcers 20
 
 ## ホスト判定と機器判定の比較
 
-`contingency-bench-hil-diff` は、同じ式を `contingency-bench-hil-crf --decision host` と `--decision device` で 1 回ずつ回した OKL のログ 2 本を比べます。模擬の被験体は一定の周期で反応しますが、給餌器が出ている間は反応しません。反応の予定の時刻に給餌器の動作が重ならない限り、2 本は同じ反応列になります。このコマンドは、ホスト (contingency-py) と機器 (contingency-rs) が同じ反応を強化したかを反応ごとに確かめます。
+`operantkit-bench-hil-diff` は、同じ式を `operantkit-bench-hil-crf --decision host` と `--decision device` で 1 回ずつ回した OKL のログ 2 本を比べます。模擬の被験体は一定の周期で反応しますが、給餌器が出ている間は反応しません。反応の予定の時刻に給餌器の動作が重ならない限り、2 本は同じ反応列になります。このコマンドは、ホスト (contingency-py) と機器 (contingency-rs) が同じ反応を強化したかを反応ごとに確かめます。
 
 ```bash
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --decision host \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --decision host \
     --dsl '@algorithm("fleshler-hoffman", seed=7)
 VI 30s' --reinforcers 10 --okl host.okl --summary host.json
-contingency-bench-hil-crf --port /dev/cu.usbmodemXXXX --decision device \
+operantkit-bench-hil-crf --port /dev/cu.usbmodemXXXX --decision device \
     --dsl '@algorithm("fleshler-hoffman", seed=7)
 VI 30s' --reinforcers 10 --okl device.okl --summary device.json
-contingency-bench-hil-diff host.okl device.okl --host-summary host.json
+operantkit-bench-hil-diff host.okl device.okl --host-summary host.json
 ```
 
 | 行 | 意味 |

@@ -1,4 +1,4 @@
-"""``contingency-bench-hil-crf --help`` against what the tool does.
+"""``operantkit-bench-hil-crf --help`` against what the tool does.
 
 The schedules the device decides are read from ``SUPPORTED_ON_DEVICE``, so the
 help cannot fall behind it. These tests build the parser only; no port is opened.

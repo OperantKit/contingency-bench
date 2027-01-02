@@ -1,6 +1,6 @@
 """Compare the decisions of a host-decided and a device-decided hardware-in-the-loop run.
 
-``contingency-bench-hil-crf`` can let the host (contingency-py) or the device
+``operantkit-bench-hil-crf`` can let the host (contingency-py) or the device
 (contingency-rs on the board) decide which response is reinforced. The board's
 simulated subject responds on a fixed period but not while the feeder is on, so
 both runs see the same response sequence as long as no feeder operation
@@ -119,7 +119,7 @@ def _header_value(raw: str) -> str:
 
 
 def load_okl(path: Path) -> OklRun:
-    """Read an OKL v1 log written by ``contingency-bench-hil-crf``."""
+    """Read an OKL v1 log written by ``operantkit-bench-hil-crf``."""
     header: dict[str, str] = {}
     rows: list[tuple[float, str, list[str]]] = []
     for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -327,7 +327,7 @@ def format_table(result: DiffResult) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="contingency-bench-hil-diff",
+        prog="operantkit-bench-hil-diff",
         description="Compare the OKL logs of a host-decided and a device-decided run.",
     )
     parser.add_argument("host_okl", type=Path)

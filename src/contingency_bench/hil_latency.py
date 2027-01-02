@@ -440,7 +440,7 @@ def to_json(result: LatencyAnalysis) -> dict[str, object]:
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI: print the latency table; exit 1 when there are warnings about the run."""
     parser = argparse.ArgumentParser(
-        prog="contingency-bench-hil-latency",
+        prog="operantkit-bench-hil-latency",
         description="Response-to-feeder latency table from a sigrok VCD recording.",
     )
     parser.add_argument("vcd", type=Path, help="VCD written by sigrok-cli -O vcd.")
